@@ -66,7 +66,7 @@ const SCHEMA = [
     customer_name TEXT NOT NULL,
     product TEXT NOT NULL,
     color TEXT NOT NULL,
-    channel TEXT NOT NULL CHECK (channel IN ('WhatsApp','CRM','Presencial')),
+    channel TEXT NOT NULL CHECK (channel IN ('Online','Presencial')),
     traffic_source TEXT NOT NULL DEFAULT 'organico' CHECK (traffic_source IN ('organico','anuncios')),
     created_by INTEGER NOT NULL REFERENCES users(id),
     sale_date TEXT NOT NULL,
@@ -670,7 +670,7 @@ async function migrateTableChecks() {
       } catch {}
     }
   } catch (e) { console.log('[db] Migração motorista pulada:', e.message); }
-  // sales: aceita canal 'Presencial'
+  // sales: canais Online/Presencial (CRM e WhatsApp unificados em Online)
   try {
     const st = await once('sales-presencial-channel',
       async () => !(await tableSQL('sales')).includes('Presencial'),
@@ -682,7 +682,7 @@ async function migrateTableChecks() {
           customer_name TEXT NOT NULL,
           product TEXT NOT NULL,
           color TEXT NOT NULL,
-          channel TEXT NOT NULL CHECK (channel IN ('WhatsApp','CRM','Presencial')),
+          channel TEXT NOT NULL CHECK (channel IN ('Online','Presencial')),
           created_by INTEGER NOT NULL REFERENCES users(id),
           sale_date TEXT NOT NULL,
           store_id INTEGER,
@@ -692,16 +692,68 @@ async function migrateTableChecks() {
           updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         )`);
         await run(`INSERT INTO sales_new (id, customer_name, product, color, channel, created_by, sale_date, store_id, is_bonus, bonus_cents, created_at, updated_at)
-          SELECT id, customer_name, product, color, channel, created_by, sale_date, store_id, COALESCE(is_bonus,0), bonus_cents, created_at, updated_at FROM sales`);
+          SELECT id, customer_name, product, color,
+            CASE WHEN channel IN ('WhatsApp','CRM') THEN 'Online' ELSE channel END,
+            created_by, sale_date, store_id, COALESCE(is_bonus,0), bonus_cents, created_at, updated_at FROM sales`);
           await run('DROP TABLE sales');
           await run('ALTER TABLE sales_new RENAME TO sales');
           await run('CREATE INDEX IF NOT EXISTS idx_sales_date ON sales(sale_date)');
           try { await run("UPDATE sqlite_sequence SET name='sales' WHERE name='sales_new'"); } catch {}
         });
+        for (const t of ['canceled_sales', 'archived_sales', 'archived_canceled']) {
+          try { await run(`UPDATE ${t} SET channel='Online' WHERE channel IN ('WhatsApp','CRM')`); } catch {}
+        }
       }
     );
-    if (st === 'applied') console.log('[db] Migração: canal Presencial aplicada.');
+    if (st === 'applied') console.log('[db] Migração: canais Online/Presencial aplicada.');
   } catch (e) { console.log('[db] Migração canal pulada:', e.message); }
+  // sales: unifica WhatsApp/CRM em Online (rebuild para atualizar o CHECK e os dados)
+  try {
+    const st = await once('sales-online-channel',
+      async () => {
+        const sql = await tableSQL('sales');
+        if (sql.includes("'WhatsApp'") || sql.includes("'CRM'")) return true;
+        for (const t of ['canceled_sales', 'archived_sales', 'archived_canceled']) {
+          try {
+            const r = await get(`SELECT COUNT(*) AS c FROM ${t} WHERE channel IN ('WhatsApp','CRM')`);
+            if (Number(r.c) > 0) return true;
+          } catch {}
+        }
+        return false;
+      },
+      async () => {
+        await noFK(async () => {
+          try { await run('DROP TABLE IF EXISTS sales_new'); } catch {}
+          await run(`CREATE TABLE sales_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          customer_name TEXT NOT NULL,
+          product TEXT NOT NULL,
+          color TEXT NOT NULL,
+          channel TEXT NOT NULL CHECK (channel IN ('Online','Presencial')),
+          created_by INTEGER NOT NULL REFERENCES users(id),
+          sale_date TEXT NOT NULL,
+          store_id INTEGER,
+          is_bonus INTEGER NOT NULL DEFAULT 0,
+          bonus_cents INTEGER,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )`);
+        await run(`INSERT INTO sales_new (id, customer_name, product, color, channel, created_by, sale_date, store_id, is_bonus, bonus_cents, created_at, updated_at)
+          SELECT id, customer_name, product, color,
+            CASE WHEN channel IN ('WhatsApp','CRM') THEN 'Online' ELSE channel END,
+            created_by, sale_date, store_id, COALESCE(is_bonus,0), bonus_cents, created_at, updated_at FROM sales`);
+          await run('DROP TABLE sales');
+          await run('ALTER TABLE sales_new RENAME TO sales');
+          await run('CREATE INDEX IF NOT EXISTS idx_sales_date ON sales(sale_date)');
+          try { await run("UPDATE sqlite_sequence SET name='sales' WHERE name='sales_new'"); } catch {}
+        });
+        for (const t of ['canceled_sales', 'archived_sales', 'archived_canceled']) {
+          try { await run(`UPDATE ${t} SET channel='Online' WHERE channel IN ('WhatsApp','CRM')`); } catch {}
+        }
+      }
+    );
+    if (st === 'applied') console.log('[db] Migração: canal Online unificado aplicada.');
+  } catch (e) { console.log('[db] Migração canal Online pulada:', e.message); }
   // commissions: CHECK flexível (qualquer valor > 0: 3500/1750 e bônus)
   try {
     const st = await once('commissions-flex-check',

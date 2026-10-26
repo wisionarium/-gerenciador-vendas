@@ -97,7 +97,9 @@ function matchTeam(u, q, f) {
   return true;
 }
 const sectorLabel = (s) => (s === 'presencial' ? 'Presencial' : 'Online');
-const sectorTag = (s) => `<span class="chip ${(s || 'online') === 'presencial' ? 'crm' : 'wa'}" style="font-size:10px;padding:1px 8px">${sectorLabel(s || 'online')}</span>`;
+const sectorTag = (s) => `<span class="chip ${(s || 'online') === 'presencial' ? 'lime' : 'wa'}" style="font-size:10px;padding:1px 8px">${sectorLabel(s || 'online')}</span>`;
+// WhatsApp/CRM legados são exibidos como Online
+const normalizeChannel = (ch) => (String(ch || '').trim().toLowerCase() === 'presencial' ? 'Presencial' : 'Online');
 // prévia da comissão (espelha a regra do backend): base por loja+setor ou bônus; metade se dividida
 // storeRef: boolean is_main | objeto loja {is_main} | nome (legado: 'Sede'=matriz)
 function previewCommission(sellers, pids, bonusCents, storeRef) {
@@ -330,14 +332,14 @@ function viewLogin(app) {
 }
 
 // ---------- shared widgets ----------
-// whole=true: visão geral/setor — venda dividida conta como 1 (o 0,5 é só crédito da vendedora).
-// whole=false (padrão): visão da vendedora — mantém o crédito fracionado.
-function kpiCards(s, prefix = '', whole = false) {
-  const conv = whole ? (s.calls > 0 ? (s.records / s.calls) * 100 : null) : s.conversion;
-  const vSales = whole ? fmtInt(s.records) : fmtV(s.salesCredit);
-  // Online = WhatsApp + CRM (vendas feitas online)
-  const vOn = whole ? fmtInt((s.waRecords ?? 0) + (s.crmRecords ?? 0)) : fmtV((s.whatsapp || 0) + (s.crm || 0));
-  const vPres = whole ? fmtInt(s.presRecords ?? s.presencial) : fmtV(s.presencial);
+// "Vendas" é sempre o crédito: inteira = 1, dividida = 0,5 por participante.
+// "Registros" (venda inteira) fica como informação secundária.
+function kpiCards(s, prefix = '') {
+  const conv = s.conversion;
+  const vSales = fmtV(s.salesCredit);
+  const online = s.online ?? ((s.whatsapp || 0) + (s.crm || 0));
+  const vOn = fmtV(online);
+  const vPres = fmtV(s.presencial);
   return `
   <div class="grid-kpi">
     <div class="card kpi"><div class="label">🛵 Vendas ${prefix}</div><div class="value mono">${vSales}</div><div class="sub">${fmtInt(s.records)} registro(s)</div></div>
@@ -347,7 +349,7 @@ function kpiCards(s, prefix = '', whole = false) {
   </div>`;
 }
 
-// KPIs da vendedora: só Chamadas + Vendas (sem WhatsApp/CRM)
+// KPIs da vendedora: só Chamadas + Vendas (sem canais separados)
 function kpiCardsSeller(s) {
   return `
   <div class="grid-kpi two">
@@ -379,7 +381,7 @@ function bindPeriodPills(cb) {
   });
 }
 
-const chanChip = (ch) => ch === 'WhatsApp' ? 'wa' : ch === 'Presencial' ? 'lime' : 'crm';
+const chanChip = (ch) => normalizeChannel(ch) === 'Presencial' ? 'lime' : 'wa';
 const trafficTag = (t) => t === 'anuncios'
   ? `<span class="chip" style="background:#e0f2fe;color:#0284c7;font-weight:600;font-size:11px;padding:2px 7px" title="Origem: Anúncios">📢 Anúncios</span>`
   : `<span class="chip" style="background:#f0fdf4;color:#16a34a;font-weight:600;font-size:11px;padding:2px 7px" title="Origem: Orgânico">🌱 Orgânico</span>`;
@@ -389,7 +391,7 @@ function saleCard(s, delBtn = '') {
   <div class="sale-card" style="padding:10px 12px">
     <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap">
       <b>${esc(s.customer_name)}${s.is_bonus ? ' ⭐' : ''}</b>
-      <span style="white-space:nowrap">${s.store_name && s.store_name !== 'Sede' ? `${storeTag(s.store_name)} ` : ''}<span class="chip ${chanChip(s.channel)}">${esc(s.channel)}</span> ${trafficTag(s.traffic_source)}${s.is_bonus && s.bonus_cents != null ? ` <span class="chip" title="Bônus exclusivo">🎁 ${fmtBRL(s.bonus_cents)}</span>` : ''}</span>
+      <span style="white-space:nowrap">${s.store_name && s.store_name !== 'Sede' ? `${storeTag(s.store_name)} ` : ''}<span class="chip ${chanChip(s.channel)}">${esc(normalizeChannel(s.channel))}</span> ${trafficTag(s.traffic_source)}${s.is_bonus && s.bonus_cents != null ? ` <span class="chip" title="Bônus exclusivo">🎁 ${fmtBRL(s.bonus_cents)}</span>` : ''}</span>
     </div>
     <div class="muted" style="font-size:12.5px;margin-top:2px">${esc(s.product)} • ${esc(s.color)} • ${fmtDateBR(s.sale_date)} • 👥 ${parts}</div>
     ${delBtn ? `<div class="sale-foot" style="margin-top:4px">${delBtn}</div>` : ''}
@@ -410,7 +412,7 @@ function sellerHistoryCard(x, sellerId) {
   ].join(' • ');
   const tags = canceled
     ? '<span class="chip cancel">CANCELADO</span>'
-    : `<span class="hist-store">${x.store_name && x.store_name !== 'Sede' ? storeTag(x.store_name) : ''}<span class="chip ${chanChip(x.channel)}">${esc(x.channel)}</span> ${trafficTag(x.traffic_source)}${x.is_bonus && x.bonus_cents != null ? ` <span class="chip" title="Bônus exclusivo">🎁 ${fmtBRL(x.bonus_cents)}</span>` : ''}</span>`;
+    : `<span class="hist-store">${x.store_name && x.store_name !== 'Sede' ? storeTag(x.store_name) : ''}<span class="chip ${chanChip(x.channel)}">${esc(normalizeChannel(x.channel))}</span> ${trafficTag(x.traffic_source)}${x.is_bonus && x.bonus_cents != null ? ` <span class="chip" title="Bônus exclusivo">🎁 ${fmtBRL(x.bonus_cents)}</span>` : ''}</span>`;
   return `
   <div class="sale-card hist-card${canceled ? ' is-canceled' : ''}">
     <div class="hist-head">
@@ -424,12 +426,12 @@ function sellerHistoryCard(x, sellerId) {
 // linha estilo "transação" p/ últimas vendas da vendedora
 function txRow(s, meId) {
   const mine = (s.participants || []).filter((p) => p.seller_id === meId).reduce((a, p) => a + Number(p.credit), 0);
-  const ch = s.channel === 'WhatsApp' ? 'wa' : 'crm';
+  const isPres = normalizeChannel(s.channel) === 'Presencial';
   return `
   <div class="tx">
-    <div class="tx-ico ${ch}">${s.channel === 'WhatsApp' ? '💬' : '🖥️'}</div>
+    <div class="tx-ico ${isPres ? 'pres' : 'wa'}">${isPres ? '🏬' : '🌐'}</div>
     <div class="tx-mid"><b>${esc(s.customer_name)}</b><span>${esc(s.product)} • ${esc(s.color)} • ${fmtDateBR(s.sale_date)}</span></div>
-    <div class="tx-amt">+${fmtV(mine)}<small>${esc(s.channel)}</small></div>
+    <div class="tx-amt">+${fmtV(mine)}<small>${esc(normalizeChannel(s.channel))}</small></div>
   </div>`;
 }
 
@@ -512,7 +514,7 @@ async function viewSeller(app) {
   app.innerHTML = `<div class="card"><p class="muted">Carregando…</p></div>`;
   // cada bloco tem fallback: a home nunca trava por causa de um widget
   const [monthSum, goalRes, phraseRes] = await Promise.all([
-    api(`/api/stats/summary?from=${m.from}&to=${m.to}`).catch(() => ({ salesCredit: 0, calls: 0, conversion: null, records: 0, whatsapp: 0, crm: 0 })),
+    api(`/api/stats/summary?from=${m.from}&to=${m.to}`).catch(() => ({ salesCredit: 0, calls: 0, conversion: null, records: 0, online: 0, presencial: 0 })),
     api(`/api/goals/me?month=${mk}`).catch(() => ({ target: null })),
     api('/api/phrases/today').catch(() => ({ text: '' })),
   ]);
@@ -1388,9 +1390,12 @@ async function viewMySales(app) {
   app.innerHTML = `<h2 style="margin:4px 0">Minhas vendas</h2><div class="card"><p class="muted">Carregando…</p></div>`;
   const m = monthRange(0);
   const { sales } = await api(`/api/sales?from=${m.from}&to=${m.to}`);
+  const mine = sales.reduce((a, s) => a + (s.participants || [])
+    .filter((p) => String(p.seller_id) === String(store.user?.id))
+    .reduce((x, p) => x + Number(p.credit || 0), 0), 0);
   app.innerHTML = `
     <h2 style="margin:4px 0">Minhas vendas</h2>
-    <p class="muted">Este mês • ${sales.length} registro(s)</p>
+    <p class="muted">Este mês • ${sales.length} registro(s) • <b class="mono">${fmtV(mine)} vendas</b></p>
     ${sales.length ? sales.map(saleCard).join('') : '<div class="card empty">Não há vendas registradas neste período.</div>'}`;
 }
 
@@ -1458,8 +1463,8 @@ function modalSale(sellers, stores) {
       <label>Cor *</label><input id="sColor" required placeholder="Ex: Preta">
       <label>Loja *</label>
       <select id="sStore">${saleStores.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
-      <label>Canal *</label>
-      <select id="sChannel"><option>WhatsApp</option><option>CRM</option><option>Presencial</option></select>
+      <label>Canal da venda *</label>
+      <select id="sChannel"><option>Online</option><option>Presencial</option></select>
       <label>Origem do Tráfego *</label>
       <select id="sTraffic">
         <option value="organico">🌱 Orgânico</option>
@@ -1560,11 +1565,13 @@ function modalSale(sellers, stores) {
 function modalCancelSale(sale, onSaved) {
   if (store.user?.role !== 'admin' && store.user?.role !== 'manager') { toast('Apenas o administrador pode cancelar vendas.', 'err'); return; }
   const parts = (sale.participants || []).map((p) => esc(p.seller_name)).join(', ');
+  const otherMonth = String(sale.sale_date || '').slice(0, 7) !== todayISO().slice(0, 7);
   $('#modalRoot').innerHTML = `
   <div class="modal-bg anim-up" id="mbg"><div class="modal">
     <h3 style="margin:0">Cancelar venda #${sale.id}?</h3>
     <p class="muted" style="font-size:13px"><b>${esc(sale.customer_name)}</b> • ${esc(sale.product)} • ${esc(sale.color)} • ${fmtDateBR(sale.sale_date)}${parts ? `<br>👥 ${parts}` : ''}</p>
     <p class="muted" style="font-size:13px">A venda sai das listas, do ranking e das comissões. Essa ação não pode ser desfeita.</p>
+    ${otherMonth ? `<p class="muted" style="font-size:12px;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:8px">Esta venda é de outro mês. O ranking do mês atual <b>não será alterado</b>; ela sairá do ranking e da comissão do mês da venda (${esc(fmtDateBR(sale.sale_date).slice(3))}).</p>` : ''}
     <form id="fCancelSale">
       <label>Motivo do cancelamento *</label>
       <label style="display:flex;gap:8px;align-items:center;font-weight:normal"><input type="radio" name="reason" value="desistencia" checked style="width:auto"> Desistência do cliente</label>
@@ -1621,8 +1628,8 @@ function modalEditSale(sale, sellers, stores, onSaved) {
       <label>Cor *</label><input id="eColor" required value="${esc(sale.color)}">
       <label>Loja *</label>
       <select id="eStore">${editStores.map((s) => `<option value="${s.id}" ${Number(sale.store_id) === Number(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
-      <label>Canal *</label>
-      <select id="eChannel"><option ${sale.channel === 'WhatsApp' ? 'selected' : ''}>WhatsApp</option><option ${sale.channel === 'CRM' ? 'selected' : ''}>CRM</option><option ${sale.channel === 'Presencial' ? 'selected' : ''}>Presencial</option></select>
+      <label>Canal da venda *</label>
+      <select id="eChannel"><option ${normalizeChannel(sale.channel) === 'Online' ? 'selected' : ''}>Online</option><option ${normalizeChannel(sale.channel) === 'Presencial' ? 'selected' : ''}>Presencial</option></select>
       <label>Origem do Tráfego *</label>
       <select id="eTraffic">
         <option value="organico" ${sale.traffic_source === 'anuncios' ? '' : 'selected'}>🌱 Orgânico</option>
@@ -1742,13 +1749,19 @@ async function viewAdmin(app) {
     </div>
     <div class="row" style="margin:10px 0">
       <div style="flex:1;min-width:0"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Vendedores:</span><select id="fSeller" style="width:100%"><option value="">Todos os vendedores</option></select></div>
-      <div style="flex:1;min-width:0"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Online / Presencial:</span><select id="fSector" style="width:100%"><option value="">Todos</option><option value="online" ${adminSector === 'online' ? 'selected' : ''}>Online</option><option value="presencial" ${adminSector === 'presencial' ? 'selected' : ''}>Presencial</option></select></div>
+      <div style="flex:1;min-width:0"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Setor da vendedora:</span><select id="fSector" style="width:100%"><option value="">Todos</option><option value="online" ${adminSector === 'online' ? 'selected' : ''}>Online</option><option value="presencial" ${adminSector === 'presencial' ? 'selected' : ''}>Presencial</option></select></div>
       ${isManager ? '' : `<div style="flex:1;min-width:0"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Empresa:</span><select id="fStore" style="width:100%"><option value="">Todas</option>${stores.map((s) => `<option value="${s.id}" ${String(adminStore) === String(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>`}
     </div>
     <div id="rankWrap"></div>
     <div id="salesWrap" style="margin-top:6px"></div>`;
   const fStoreEl = $('#fStore');
-  if (fStoreEl) fStoreEl.onchange = () => { adminStore = fStoreEl.value; adminSeller = ''; route(); };
+  if (fStoreEl) fStoreEl.onchange = () => {
+    const hadSeller = !!adminSeller;
+    adminStore = fStoreEl.value;
+    adminSeller = '';
+    route();
+    if (hadSeller) toast('Filtro de vendedora limpo ao trocar a empresa.');
+  };
   bindPeriodPills((p) => {
     if (p.key === 'custom') { adminPeriod = { key: 'custom', from: adminPeriod.from, to: adminPeriod.to }; route(); return; }
     adminPeriod = p; route();
@@ -1758,11 +1771,18 @@ async function viewAdmin(app) {
     loadAdminBody();
   });
 
-  const { sellers } = await api(`/api/sellers${adminSector ? `?sector=${adminSector}` : ''}`);
+  const sellersRes = await api(`/api/sellers${adminSector ? `?sector=${adminSector}` : ''}`);
+  const sellers = adminStore ? sellersRes.sellers.filter((s) => String(s.store_id) === String(adminStore)) : sellersRes.sellers;
   const sel = $('#fSeller');
   sel.innerHTML = `<option value="">Todos os vendedores</option>` + sellers.map((s) => `<option value="${s.id}" ${String(adminSeller) === String(s.id) ? 'selected' : ''}>${esc(s.name)} (${sectorLabel(s.sector)})</option>`).join('');
   sel.onchange = () => { adminSeller = sel.value; loadAdminBody(); };
-  $('#fSector').onchange = (e) => { adminSector = e.target.value; adminSeller = ''; route(); };
+  $('#fSector').onchange = (e) => {
+    const hadSeller = !!adminSeller;
+    adminSector = e.target.value;
+    adminSeller = '';
+    route();
+    if (hadSeller) toast('Filtro de vendedora limpo ao trocar o setor.');
+  };
   await loadAdminBody();
 
   async function loadAdminBody() {
@@ -1779,9 +1799,17 @@ async function viewAdmin(app) {
     ]);
     const filtered = adminSeller ? ranking.ranking.filter((r) => String(r.seller_id) === String(adminSeller)) : ranking.ranking;
     const withChannel = filtered;
+    const sellerName = adminSeller ? ((sellers.find((s) => String(s.id) === String(adminSeller)) || {}).name || '') : '';
+    const storeName = adminStore ? ((stores.find((s) => String(s.id) === String(adminStore)) || {}).name || '') : '';
+    const activeFilters = [
+      adminSeller ? `Vendedora: ${sellerName}` : 'Vendedoras: todas',
+      `Setor: ${adminSector ? sectorLabel(adminSector) : 'todos'}`,
+      ...(isManager ? [] : [`Empresa: ${storeName || 'todas'}`]),
+    ].join(' • ');
     kpi.innerHTML = `
-      <p class="muted" style="margin:12px 0">${esc(adminPeriod.label || '')} • ${from ? fmtDateBR(from) : '…'} a ${to ? fmtDateBR(to) : '…'}</p>
-      ${kpiCards(summary, '', !adminSeller)}
+      <p class="muted" style="margin:12px 0 2px">${esc(adminPeriod.label || '')} • ${from ? fmtDateBR(from) : '…'} a ${to ? fmtDateBR(to) : '…'}</p>
+      <p class="muted" style="margin:0 0 10px;font-size:12px">Filtros: ${esc(activeFilters)}</p>
+      ${kpiCards(summary)}
     `;
     const rankRow = (r, i) => `<tr>
       <td>${i + 1}</td>
@@ -1840,7 +1868,7 @@ async function viewArchive(app) {
             <div class="row" style="justify-content:space-between;align-items:center">
               <b>${esc(s.customer_name)}</b><span class="muted mono" style="font-size:12px">${fmtDateBR(s.sale_date)}</span>
             </div>
-            <div class="muted" style="font-size:12.5px;margin-top:2px">${esc(s.product)} • ${esc(s.color)} • ${esc(s.channel)} • 👥 ${parts}</div>
+            <div class="muted" style="font-size:12.5px;margin-top:2px">${esc(s.product)} • ${esc(s.color)} • ${esc(normalizeChannel(s.channel))} • 👥 ${parts}</div>
           </div>`;
         }, 10)
         : '<div class="card empty">Nada no arquivo.</div>';
@@ -1930,7 +1958,7 @@ async function viewAllSales(app) {
       <div class="row" style="margin-top:10px;flex-wrap:wrap;align-items:center;gap:8px">
         <select id="fSellerSales" style="flex:1;min-width:140px"><option value="">Todas as vendedoras</option></select>
         ${isManager ? '' : `<select id="fStoreSales" style="flex:1;min-width:140px"><option value="">Todas as lojas</option>${stores.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>`}
-        <select id="ch" style="flex:1;min-width:130px"><option value="">Todos os canais</option><option>WhatsApp</option><option>CRM</option><option>Presencial</option></select>
+        <select id="ch" style="flex:1;min-width:130px"><option value="">Todos os canais</option><option>Online</option><option>Presencial</option></select>
         <select id="fTrafficSales" style="flex:1;min-width:130px"><option value="">Todo tráfego</option><option value="organico">🌱 Orgânico</option><option value="anuncios">📢 Anúncios</option></select>
         <button class="btn btn-primary" id="go">Filtrar</button>
       </div>
@@ -1950,14 +1978,10 @@ async function viewAllSales(app) {
     const { sales } = await api(`/api/sales?${qs}`);
     const totalEl = $('#saleTotal');
     if (totalEl) {
-      if (sid) {
-        const total = sales.reduce((a, s) => a + (s.participants || [])
-          .filter((p) => String(p.seller_id) === String(sid))
-          .reduce((x, p) => x + Number(p.credit || 0), 0), 0);
-        totalEl.textContent = `Total de ${fmtV(total)} vendas.`;
-      } else {
-        totalEl.textContent = '';
-      }
+      const total = sales.reduce((a, s) => a + (s.participants || [])
+        .filter((p) => !sid || String(p.seller_id) === String(sid))
+        .reduce((x, p) => x + Number(p.credit || 0), 0), 0);
+      totalEl.textContent = `Total de ${fmtV(total)} vendas (${fmtInt(sales.length)} registro(s)).`;
     }
     $('#list').innerHTML = sales.length
       ? compactListHTML(sales, (s) => saleCard(s, `<button class="btn btn-ghost" style="font-size:12px;padding:6px 10px" data-edit="${s.id}">Editar</button> <button class="btn btn-ghost btn-del" style="font-size:12px;padding:6px 10px" data-del="${s.id}">Cancelar</button>`), 8)
@@ -3332,7 +3356,7 @@ async function viewComissoes(app) {
     <p class="muted" style="font-size:13px;margin:0 0 10px">Online: R$ 25,00 / R$ 12,50 • Presencial: R$ 35,00 / R$ 17,50 • ⭐ modelo especial: valor exclusivo.</p>
     <div class="mini-pills" id="commTabs" style="margin:0 0 10px">
       <button data-tab="comm" class="on">Comissões</button>
-      <button data-tab="canc">Cancelamentos</button>
+      <button data-tab="canc">Descontos</button>
     </div>
     <div class="card">
       <div class="row" style="align-items:end">
@@ -3341,7 +3365,7 @@ async function viewComissoes(app) {
       </div>
       <div class="row" style="margin-top:10px;flex-wrap:nowrap;align-items:end">
         <div style="flex:1;min-width:0"><label>Loja</label><select id="commStoreF" style="width:100%"><option value="">Todas as lojas</option></select></div>
-        <div style="flex:1;min-width:0"><label>Online / Presencial</label><select id="commSectorS" style="width:100%"><option value="">Todos</option><option value="online">Online</option><option value="presencial">Presencial</option></select></div>
+        <div style="flex:1;min-width:0"><label>Setor da vendedora</label><select id="commSectorS" style="width:100%"><option value="">Todos</option><option value="online">Online</option><option value="presencial">Presencial</option></select></div>
         <div style="flex:none"><label>&nbsp;</label><button class="btn btn-primary" id="commGo">Filtrar</button></div>
       </div>
       <div style="margin-top:10px"><label>Buscar</label><input id="commQ" placeholder="Vendedora, cliente, produto, PIX…"></div>
@@ -3349,10 +3373,10 @@ async function viewComissoes(app) {
     <div id="tabComm" style="margin-top:12px"><div class="card"><div id="cBody"><p class="muted">Carregando…</p></div></div></div>
     <div id="tabCanc" style="display:none;margin-top:12px">
       <div class="card" style="text-align:center;padding:20px 12px">
-        <b style="font-size:15px">Gerar cancelamento</b>
-        <p class="muted" style="font-size:12px;margin:4px 0 12px">Lance o desconto da venda cancelada na comissão do mês.</p>
+        <b style="font-size:15px">Desconto de comissão</b>
+        <p class="muted" style="font-size:12px;margin:4px 0 12px">Desconta a comissão sem cancelar a venda. Para tirar a venda do ranking, use “Cancelar venda” em Vendas.</p>
         <div id="cancAlert"></div>
-        <button class="btn btn-primary btn-big" id="discAdd">Gerar cancelamento</button>
+        <button class="btn btn-primary btn-big" id="discAdd">Gerar desconto</button>
       </div>
       <h3 class="section-title">Descontos lançados no mês</h3>
       <div class="card"><div id="discBody"><p class="muted">Carregando…</p></div></div>
@@ -3474,9 +3498,9 @@ async function viewComissoes(app) {
           return `
           <div class="sale-card" style="padding:10px 12px"><div class="row" style="justify-content:space-between;align-items:flex-start">
             <span><b>${esc(r.name)}</b> ${sectorTag(r.sector)}${r.store_name ? ` ${storeTag(r.store_name)}` : ''}${r.active ? '' : ' <span class="muted" style="font-size:12px">(inativa)</span>'}</span>
-            <span style="text-align:right;flex:none;margin-left:8px"><span class="mono" style="font-size:13px;font-weight:800">${fmtBRL(net)}</span><br><button class="btn" style="font-size:11px;padding:2px 8px;margin-top:4px" data-pdfsel="${r.seller_id}">📄 PDF</button><br><button class="btn" style="font-size:11px;padding:2px 8px;margin-top:4px" data-disc="${r.seller_id}">lançar cancelamento</button></span>
+            <span style="text-align:right;flex:none;margin-left:8px"><span class="mono" style="font-size:13px;font-weight:800">${fmtBRL(net)}</span><br><button class="btn" style="font-size:11px;padding:2px 8px;margin-top:4px" data-pdfsel="${r.seller_id}">📄 PDF</button><br><button class="btn" style="font-size:11px;padding:2px 8px;margin-top:4px" data-disc="${r.seller_id}">desconto de comissão</button></span>
           </div>
-          <div class="muted" style="font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${qtd} vendas${dq > 0 ? ` • ${fmtV(dq)} canc. (-${fmtBRL(dc)})` : ''} • ${r.pix_key ? `<b class="mono">${esc(r.pix_key)}</b> <button class="btn" style="font-size:11px;padding:2px 8px" data-pix="${esc(r.pix_key)}">copiar</button>` : 'sem chave PIX'}</div>
+          <div class="muted" style="font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${qtd} vendas${dq > 0 ? ` • ${fmtV(dq)} desc. (-${fmtBRL(dc)})` : ''} • ${r.pix_key ? `<b class="mono">${esc(r.pix_key)}</b> <button class="btn" style="font-size:11px;padding:2px 8px" data-pix="${esc(r.pix_key)}">copiar</button>` : 'sem chave PIX'}</div>
           ${dq > 0 || Number(r.month_cents || 0) > 0 ? `<div class="muted" style="font-size:11px;margin-top:2px">Bruto ${fmtBRL(r.month_cents)}${dq > 0 ? ` • Desconto -${fmtBRL(dc)}` : ''}</div>` : ''}
           </div>`;
         }, 8) : '<div class="card empty">Nenhuma vendedora encontrada para essa busca.</div>'}
@@ -3488,7 +3512,7 @@ async function viewComissoes(app) {
           const dq2 = Number(r.disc_qty) || 0;
           const dc2 = Number(r.disc_cents) || 0;
           const net2 = r.net_cents != null ? Number(r.net_cents) : Math.max(0, Number(r.month_cents || 0) - dc2);
-          return `• ${r.name} - vendas ${fmtV(r.sales_credit ?? r.sales_count ?? 0)} - canc ${fmtV(dq2)} (-${(dc2 / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}) - comissão ${(r.month_cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} - receber ${(net2 / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`;
+          return `• ${r.name} - vendas ${fmtV(r.sales_credit ?? r.sales_count ?? 0)} - desc ${fmtV(dq2)} (-${(dc2 / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}) - comissão ${(r.month_cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} - receber ${(net2 / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`;
         }).join('\n');
       await navigator.clipboard.writeText(msg).catch(() => {});
       toast('Resumo copiado!');
@@ -3552,7 +3576,7 @@ async function viewComissoes(app) {
     }
     el.innerHTML = list.length ? list.map((d) => `
           <div class="row" style="justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding:8px 0">
-            <div><b>${esc(d.seller_name)}</b> <span class="muted" style="font-size:12px">${fmtV(d.qty)} canc. • ref ${esc(d.month_ref || '—')}${d.note ? ` • ${esc(d.note)}` : ''}</span>
+            <div><b>${esc(d.seller_name)}</b> <span class="muted" style="font-size:12px">${fmtV(d.qty)} desc. • ref ${esc(d.month_ref || '—')}${d.note ? ` • ${esc(d.note)}` : ''}</span>
             ${(d.customer_name || d.product) ? `<div class="muted" style="font-size:12px">🧾 ${esc(d.customer_name || '—')} • ${esc(d.product || '—')}${d.sale_date ? ` • vendida ${fmtDateBR(d.sale_date)}` : ''}${d.canceled_at ? ` • cancelada ${fmtDateBR(String(d.canceled_at).slice(0, 10))}` : ''}</div>` : ''}</div>
             <div class="row" style="align-items:center;gap:6px"><b class="mono">-${fmtBRL(d.amount_cents)}</b>
               <button class="btn" data-dedit="${d.id}">Editar</button>
@@ -3568,7 +3592,7 @@ async function viewComissoes(app) {
       } catch (err) { toast(err.message, 'err'); }
     }));
     $$('#discBody [data-ddel]').forEach((b) => (b.onclick = async () => {
-      if (!confirm('Excluir este cancelamento? O líquido volta a subir.')) return;
+      if (!confirm('Excluir este desconto? O líquido volta a subir.')) return;
       try { await api(`/api/commissions/discounts/${b.dataset.ddel}`, { method: 'DELETE' }); toast('Excluído!'); await load(); }
       catch (err) { toast(err.message, 'err'); }
     }));
@@ -3619,7 +3643,7 @@ async function viewComissoes(app) {
           : `<span class="chip lime">sem desconto lançado</span>`;
       return `<div class="sale-card" style="padding:10px 12px">
         <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(c.customer_name)}</b>${status}</div>
-        <div class="muted" style="font-size:12.5px;margin-top:2px">🧾 ${esc(c.product)} • ${esc(c.color)} • ${esc(c.channel)}</div>
+        <div class="muted" style="font-size:12.5px;margin-top:2px">🧾 ${esc(c.product)} • ${esc(c.color)} • ${esc(normalizeChannel(c.channel))}</div>
         <div class="muted" style="font-size:12px;margin-top:2px">Vendida ${fmtDateBR(c.sale_date)} • Cancelada ${c.canceled_at ? fmtDateBR(String(c.canceled_at).slice(0, 10)) : '—'} • 👥 ${parts}${c.reason ? ` • ${esc(c.reason)}` : ''}${c.note ? ` • ${esc(c.note)}` : ''}</div>
         ${c.archived ? '' : `<div class="row" style="margin-top:6px;gap:8px">${linkedDiscs.length ? '' : `<button class="btn" style="font-size:12px;padding:6px 10px" data-claunch="${c.id}">Lançar desconto</button>`}<button class="btn btn-ghost" style="font-size:12px;padding:6px 10px" data-cdel="${c.id}" title="Excluir registro em definitivo">🗑️</button></div>`}
       </div>`;
@@ -3677,7 +3701,7 @@ async function openSellerCommissionPDF(row, month) {
       <td>${esc(s.customer_name || '—')}${s.is_bonus ? ' ⭐' : ''}</td>
       <td>${esc(s.product || '—')}</td>
       <td>${esc(s.color || '—')}</td>
-      <td>${esc(s.channel || '—')}</td>
+      <td>${esc(normalizeChannel(s.channel))}</td>
       <td style="text-align:right;white-space:nowrap">${esc(brl(creditOf(s)))}</td>
     </tr>`).join('');
     const discRows = (discounts || []).map((d) => {
@@ -3714,12 +3738,12 @@ async function openSellerCommissionPDF(row, month) {
     <h2>Resumo</h2>
     <div class="box">
       <div class="l"><span>Comissão bruta do mês</span><b>${esc(brl(gross))}</b></div>
-      ${discQty > 0 ? `<div class="l"><span>Cancelamentos (${esc(fmtV(discQty))})</span><b>-${esc(brl(discCents))}</b></div>` : ''}
+      ${discQty > 0 ? `<div class="l"><span>Descontos (${esc(fmtV(discQty))})</span><b>-${esc(brl(discCents))}</b></div>` : ''}
       <div class="l"><span>Líquido do mês</span><b>${esc(brl(net))}</b></div>
       <div class="l"><span>Já pago no mês</span><b>${esc(brl(paid))}</b></div>
       <div class="l tot"><span>A receber do mês</span><b>${esc(brl(toReceive))}</b></div>
     </div>
-    ${(discounts || []).length ? `<h2>Cancelamentos lançados</h2><table><thead><tr><th>Data</th><th>Cliente</th><th>Produto</th><th style="text-align:center">Qtd</th><th style="text-align:right">Valor</th></tr></thead><tbody>${discRows}</tbody></table>` : ''}
+    ${(discounts || []).length ? `<h2>Descontos lançados</h2><table><thead><tr><th>Data</th><th>Cliente</th><th>Produto</th><th style="text-align:center">Qtd</th><th style="text-align:right">Valor</th></tr></thead><tbody>${discRows}</tbody></table>` : ''}
     <div class="foot">Emitido em ${esc(new Date().toLocaleString('pt-BR'))} • SellDay</div>
     <script>window.onload=()=>setTimeout(()=>window.print(),350)<\/script></body></html>`;
     win.document.open();
@@ -3753,7 +3777,7 @@ function openCommissionsPDF(rows, month, totalCents, totDisc, totNet) {
   const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Comissões — ${esc(monthLabel)}</title>
   <style>body{font-family:Arial,Helvetica,sans-serif;color:#111;padding:24px}h1{font-size:18px;margin:0}p.total{margin:6px 0 14px;font-size:13px}table{width:100%;border-collapse:collapse;font-size:11px}th,td{border:1px solid #999;padding:7px}th{background:#f0f0f0;text-align:left}tfoot td{font-weight:700}</style></head><body>
   <h1>COMISSÕES — ${esc(monthLabel)}</h1><p class="total">Bruto: ${esc(totalTxt)} • Descontos: -${esc(discTxt)} • Líquido: ${esc(netTxt)}</p>
-  <table><thead><tr><th>Vendedor</th><th>Loja</th><th style="text-align:center">Vendas</th><th>Chave PIX</th><th style="text-align:center">Cancelamentos</th><th style="text-align:right">Comissão</th><th style="text-align:right">Valor a receber</th></tr></thead>
+  <table><thead><tr><th>Vendedor</th><th>Loja</th><th style="text-align:center">Vendas</th><th>Chave PIX</th><th style="text-align:center">Descontos</th><th style="text-align:right">Comissão</th><th style="text-align:right">Valor a receber</th></tr></thead>
   <tbody>${trs || '<tr><td colspan="7">Sem comissões neste mês.</td></tr>'}</tbody>
   <tfoot><tr><td colspan="5">Total</td><td style="text-align:right">${esc(totalTxt)}</td><td style="text-align:right">${esc(netTxt)}</td></tr></tfoot></table>
   <script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
@@ -3787,7 +3811,7 @@ function modalDiscount(cur, sellers, monthDisc, presetSellerId, reload, presetCa
   const needSellerList = !list;
   $('#modalRoot').innerHTML = `
   <div class="modal-bg" id="mbg"><div class="modal">
-    <h3 style="margin:0">${cur ? 'Editar cancelamento' : 'Lançar cancelamento'}</h3>
+    <h3 style="margin:0">${cur ? 'Editar desconto de comissão' : 'Desconto de comissão'}</h3>
     <p class="muted" style="font-size:13px">Desconta da comissão sem cancelar a venda. Qtd aceita 0,5 (dividida). Valor calculado sozinho.</p>
     <form id="fDisc">
       <label>Vendedora *</label><select id="dSeller" ${cur ? 'disabled' : ''}>${selOpts}</select>
@@ -3795,14 +3819,14 @@ function modalDiscount(cur, sellers, monthDisc, presetSellerId, reload, presetCa
       <label>Produto/modelo</label><input id="dProduct" maxlength="120" placeholder="Ex: bike aro 29" value="${esc(cur?.product || presetCanc?.product || '')}">
       <input id="dMonthDisc" type="hidden" value="${esc(cur?.month_disc || monthDisc || todayISO().slice(0, 7))}">
       <label>Mês da venda (ref. p/ registro)</label><input id="dMonthRef" type="month" value="${esc(cur?.month_ref || (presetCanc?.sale_date || '').slice(0, 7) || '')}" ${presetCanc ? 'disabled' : ''}>
-      <label>Qtd cancelada *</label><input id="dQty" inputmode="decimal" required placeholder="Ex: 2,5" value="${esc(cur ? String(cur.qty).replace('.', ',') : (presetCanc ? String((presetCanc.participants || []).find((p) => String(p.seller_id) === String(presetSellerId ?? presetCanc?.participants?.[0]?.seller_id))?.credit ?? presetCanc?.participants?.[0]?.credit ?? '').replace('.', ',') : ''))}">
+      <label>Qtd a descontar *</label><input id="dQty" inputmode="decimal" required placeholder="Ex: 2,5" value="${esc(cur ? String(cur.qty).replace('.', ',') : (presetCanc ? String((presetCanc.participants || []).find((p) => String(p.seller_id) === String(presetSellerId ?? presetCanc?.participants?.[0]?.seller_id))?.credit ?? presetCanc?.participants?.[0]?.credit ?? '').replace('.', ',') : ''))}">
       <p class="muted" style="font-size:12px;margin:4px 0" id="dPrev"></p>
       <label><span style="font-weight:normal;font-size:12px"><input type="checkbox" id="dManual" style="width:auto"> editar valor manual</span></label>
       <label>Valor a descontar (R$) *</label><input id="dVal" inputmode="decimal" placeholder="Calculado sozinho" value="${esc(cur ? (Number(cur.amount_cents) / 100).toFixed(2).replace('.', ',') : '')}">
       <label>Motivo/obs</label><input id="dNote" maxlength="140" placeholder="Ex: cliente desistiu bike mês 4" value="${esc(cur?.note || '')}">
       <div style="height:12px"></div>
-      <button class="btn btn-accent btn-big" type="submit">Salvar</button>
-      <button class="btn btn-ghost btn-big" type="button" id="cancel">Cancelar</button>
+      <button class="btn btn-accent btn-big" type="submit">Salvar desconto</button>
+      <button class="btn btn-ghost btn-big" type="button" id="cancel">Voltar</button>
     </form>
   </div></div>`;
   $('#cancel').onclick = closeModal;
@@ -3844,7 +3868,7 @@ function modalDiscount(cur, sellers, monthDisc, presetSellerId, reload, presetCa
       if (manual && valStr !== '') body.amount_cents = Math.round(Number(valStr) * 100);
       if (cur) await api(`/api/commissions/discounts/${cur.id}`, { method: 'PUT', body: JSON.stringify(body) });
       else await api('/api/commissions/discounts', { method: 'POST', body: JSON.stringify(body) });
-      closeModal(); toast('Cancelamento salvo!'); if (reload) reload();
+      closeModal(); toast('Desconto salvo!'); if (reload) reload();
     } catch (err) { toast(err.message, 'err'); }
   };
 }
@@ -4071,7 +4095,7 @@ async function viewReport(app) {
         <div style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">De:</span><input type="date" id="rtFrom" value="${mk}-01" style="width:100%"></div>
         <div style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Até:</span><input type="date" id="rtTo" value="${t}" style="width:100%"></div>
         <div style="flex:1;min-width:140px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Origem:</span><select id="rtSource" style="width:100%"><option value="">Todas (Orgânico + Anúncios)</option><option value="organico">🌱 Orgânico</option><option value="anuncios">📢 Anúncios</option></select></div>
-        <div style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Canal:</span><select id="rtChannel" style="width:100%"><option value="">Todos os canais</option><option value="WhatsApp">WhatsApp</option><option value="CRM">CRM</option><option value="Presencial">Presencial</option></select></div>
+        <div style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Canal:</span><select id="rtChannel" style="width:100%"><option value="">Todos os canais</option><option value="Online">Online</option><option value="Presencial">Presencial</option></select></div>
       </div>
 
       ${isManager ? '' : `<div id="repStoreWrap" style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Empresa:</span><select id="rStore" style="width:100%"><option value="">Todas</option>${stores.map((s) => `<option value="${s.id}" ${String(reportStore) === String(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>`}
@@ -4244,21 +4268,21 @@ async function viewReport(app) {
     const showCallsHead = sector !== 'presencial';
     const callsLine = (d) => ((d.sector || 'online') === 'presencial' ? '' : ` - Chamadas ${fmtInt(d.calls)}`);
     const msg =
-      `*${title}${sectorTitle} - ${periodLabel}*\n\n${showCallsHead ? `Chamadas: ${fmtInt(summary.calls)}\n` : ''}Vendas: ${fmtInt(summary.records)}\nWhatsApp: ${fmtInt(summary.waRecords ?? 0)} | CRM: ${fmtInt(summary.crmRecords ?? 0)} | Presencial: ${fmtInt(summary.presRecords ?? 0)}` +
+      `*${title}${sectorTitle} - ${periodLabel}*\n\n${showCallsHead ? `Chamadas: ${fmtInt(summary.calls)}\n` : ''}Vendas: ${fmtV(summary.salesCredit ?? summary.records)}\nOnline: ${fmtV(summary.online ?? 0)} | Presencial: ${fmtV(summary.presencial ?? 0)}` +
       details.map((d) => `\n\n*${d.name.toUpperCase()}${d.active ? '' : ' (INATIVA)'} - Vendas: ${fmtV(d.credit)}${callsLine(d)}*` + (d.sales.length ? `\n${d.sales.map(saleLine).join('\n')}` : '')).join('');
     const waLink = (phone) => `https://wa.me/${phone ? phone.replace(/\D/g, '') : ''}?text=${encodeURIComponent(msg)}`;
     $('#rBody').innerHTML = `
       <div class="card">
         <h3 style="margin:0">Relatório ${isMonth ? 'mensal' : 'comercial'}</h3>
         <p class="muted">${isMonth ? 'Mês' : 'Data'}: ${periodLabel} • ordem alfabética</p>
-        ${kpiCards(summary, '', true)}
+        ${kpiCards(summary)}
         ${compactListHTML(details, (d) => `
           <div class="sale-card" style="padding:10px 12px">
             <div class="row" style="justify-content:space-between;align-items:center">
               <span><b>${esc(d.name)}</b> ${sectorTag(d.sector)}${d.active ? '' : ' <span class="muted" style="font-size:12px">(inativa)</span>'}</span>
               <span class="muted" style="font-size:13px">${fmtV(d.credit)} vendas${(d.sector || 'online') === 'presencial' ? '' : ` • ${fmtInt(d.calls)} chamadas`}</span>
             </div>
-            ${d.sales.length ? `<div style="margin-top:4px;font-size:13px">${d.sales.map((s) => `<div>• ${fmtV(s.credit)} ${esc(s.product)}${s.partners.length ? ' + ' + esc(s.partners.join(', ')) : ''} <b class="${s.channel === 'WhatsApp' ? 'ch-wa' : s.channel === 'Presencial' ? 'ch-pres' : 'ch-crm'}">${esc(s.channel)}</b>${s.store_name && s.store_name !== (d.store_name || 'Sede') ? ` ${storeTag(s.store_name)}` : ''}</div>`).join('')}</div>` : `<div class="muted" style="font-size:13px;margin-top:4px">${isMonth ? 'Sem vendas neste mês.' : 'Sem vendas neste dia.'}</div>`}
+            ${d.sales.length ? `<div style="margin-top:4px;font-size:13px">${d.sales.map((s) => { const ch = normalizeChannel(s.channel); return `<div>• ${fmtV(s.credit)} ${esc(s.product)}${s.partners.length ? ' + ' + esc(s.partners.join(', ')) : ''} <b class="${ch === 'Presencial' ? 'ch-pres' : 'ch-online'}">${esc(ch)}</b>${s.store_name && s.store_name !== (d.store_name || 'Sede') ? ` ${storeTag(s.store_name)}` : ''}</div>`; }).join('')}</div>` : `<div class="muted" style="font-size:13px;margin-top:4px">${isMonth ? 'Sem vendas neste mês.' : 'Sem vendas neste dia.'}</div>`}
           </div>`, 5)}
         <label style="margin-top:14px">Número de destino (opcional, com DDI+DDD)</label>
         <input id="waPhone" inputmode="tel" placeholder="Ex: 5511999999999" value="${esc(localStorage.getItem('ec_wa_phone') || '')}">

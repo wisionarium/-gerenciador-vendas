@@ -171,7 +171,16 @@ const normScale = (v, fallback) => {
   if (v == null || v === '') return 'off';
   return v;
 };
-const CHANNELS = ['WhatsApp', 'CRM', 'Presencial'];
+// WhatsApp e CRM foram unificados no canal Online. Os nomes antigos continuam
+// aceitos na entrada para não quebrar PWA/clientes em cache, mas são gravados
+// e devolvidos sempre como Online.
+const normalizeChannel = (v) => {
+  const key = String(v || '').trim().toLowerCase();
+  if (key === 'online' || key === 'whatsapp' || key === 'crm') return 'Online';
+  if (key === 'presencial') return 'Presencial';
+  return null;
+};
+const onlineChannelSql = "s.channel IN ('Online','WhatsApp','CRM')";
 const TRAFFIC_SOURCES = ['organico', 'anuncios'];
 const validTraffic = (t) => TRAFFIC_SOURCES.includes(String(t || '').toLowerCase().trim()) ? String(t).toLowerCase().trim() : 'organico';
 
@@ -1146,7 +1155,7 @@ async function saleWithParticipants(sale) {
     const st = await getStore(sale.store_id);
     store_name = st ? st.name : null;
   }
-  return { ...sale, store_name: store_name || 'Sede', participants: parts };
+  return { ...sale, channel: normalizeChannel(sale.channel) || sale.channel, store_name: store_name || 'Sede', participants: parts };
 }
 
 // mesma saída de saleWithParticipants, mas busca as participantes em uma única query
@@ -1168,7 +1177,7 @@ async function salesWithParticipants(rows) {
     if (!bySale.has(p.sale_id)) bySale.set(p.sale_id, []);
     bySale.get(p.sale_id).push(p);
   }
-  return rows.map((r) => ({ ...r, store_name: r.store_name || 'Sede', participants: bySale.get(r.id) || [] }));
+  return rows.map((r) => ({ ...r, channel: normalizeChannel(r.channel) || r.channel, store_name: r.store_name || 'Sede', participants: bySale.get(r.id) || [] }));
 }
 
 app.get('/api/sales', requireAuth, ah(async (req, res) => {
@@ -1179,7 +1188,9 @@ app.get('/api/sales', requireAuth, ah(async (req, res) => {
   const params = [];
   if (from && isValidDate(from)) { conds.push('s.sale_date >= ?'); params.push(from); }
   if (to && isValidDate(to)) { conds.push('s.sale_date <= ?'); params.push(to); }
-  if (channel && CHANNELS.includes(channel)) { conds.push('s.channel = ?'); params.push(channel); }
+  const channelFilter = normalizeChannel(channel);
+  if (channelFilter === 'Online') conds.push(onlineChannelSql);
+  else if (channelFilter === 'Presencial') { conds.push('s.channel = ?'); params.push(channelFilter); }
   if (traffic_source && TRAFFIC_SOURCES.includes(traffic_source)) { conds.push('s.traffic_source = ?'); params.push(traffic_source); }
   if (product) { conds.push('s.product LIKE ?'); params.push(`%${product}%`); }
   if (q) { conds.push('(s.customer_name LIKE ? OR s.product LIKE ? OR s.color LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
@@ -1204,13 +1215,14 @@ app.get('/api/sales', requireAuth, ah(async (req, res) => {
 }));
 
 app.post('/api/sales', requireAuth, requireManager, ah(async (req, res) => {
-  const { customer_name, product, color, channel, traffic_source, sale_date, participant_ids, store_id } = req.body || {};
+  const { customer_name, product, color, channel: rawChannel, sale_date, participant_ids, store_id, traffic_source } = req.body || {};
+  const channel = normalizeChannel(rawChannel);
   const date = sale_date || todaySP();
   const traffic = validTraffic(traffic_source);
   if (!customer_name?.trim()) return res.status(400).json({ error: 'Nome do cliente é obrigatório.' });
   if (!product?.trim()) return res.status(400).json({ error: 'Produto é obrigatório.' });
   if (!color?.trim()) return res.status(400).json({ error: 'Cor é obrigatória.' });
-  if (!CHANNELS.includes(channel)) return res.status(400).json({ error: 'Canal deve ser WhatsApp, CRM ou Presencial.' });
+  if (!channel) return res.status(400).json({ error: 'Canal deve ser Online ou Presencial.' });
   if (!isValidDate(date)) return res.status(400).json({ error: 'Data inválida.' });
   const pids = [...new Set((participant_ids || []).map(Number).filter(Boolean))];
   if (pids.length < 1) return res.status(400).json({ error: 'Selecione ao menos 1 participante.' });
@@ -1288,13 +1300,14 @@ app.put('/api/sales/:id', requireAuth, requireManager, ah(async (req, res) => {
   if (!sale) return res.status(404).json({ error: 'Venda não encontrada.' });
   const scope = scopedStoreId(req, sale.store_id);
   if (scope.error) return res.status(403).json({ error: scope.error });
-  const { customer_name, product, color, channel, traffic_source, sale_date, participant_ids, store_id } = req.body || {};
+  const { customer_name, product, color, channel: rawChannel, sale_date, participant_ids, store_id, traffic_source } = req.body || {};
+  const channel = normalizeChannel(rawChannel);
   const date = sale_date || sale.sale_date;
   const traffic = validTraffic(traffic_source || sale.traffic_source);
   if (!customer_name?.trim()) return res.status(400).json({ error: 'Nome do cliente é obrigatório.' });
   if (!product?.trim()) return res.status(400).json({ error: 'Produto é obrigatório.' });
   if (!color?.trim()) return res.status(400).json({ error: 'Cor é obrigatória.' });
-  if (!CHANNELS.includes(channel)) return res.status(400).json({ error: 'Canal deve ser WhatsApp, CRM ou Presencial.' });
+  if (!channel) return res.status(400).json({ error: 'Canal deve ser Online ou Presencial.' });
   if (!isValidDate(date)) return res.status(400).json({ error: 'Data inválida.' });
   const pids = [...new Set((participant_ids || []).map(Number).filter(Boolean))];
   if (pids.length < 1) return res.status(400).json({ error: 'Selecione ao menos 1 participante.' });
@@ -1376,7 +1389,7 @@ app.post('/api/sales/:id/cancel', requireAuth, requireManager, ah(async (req, re
   const parts = (full.participants || []).map((p) => ({ seller_id: p.seller_id, seller_name: p.seller_name, credit: Number(p.credit) }));
   await db.run(
     'INSERT INTO canceled_sales (sale_id, customer_name, product, color, channel, traffic_source, sale_date, participants, reason, note, is_bonus, bonus_cents, canceled_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    sale.id, sale.customer_name, sale.product, sale.color, sale.channel, sale.traffic_source || 'organico', sale.sale_date,
+    sale.id, sale.customer_name, sale.product, sale.color, normalizeChannel(sale.channel) || sale.channel, sale.traffic_source || 'organico', sale.sale_date,
     JSON.stringify(parts), reason, cleanNote, sale.is_bonus ? 1 : 0, sale.bonus_cents || null, req.user.id
   );
   try { await db.run('DELETE FROM commissions WHERE sale_id=?', sale.id); }
@@ -1396,7 +1409,7 @@ app.get('/api/sales/canceled', requireAuth, requireAdmin, ah(async (req, res) =>
   const parse = (r) => {
     let participants = [];
     try { participants = JSON.parse(r.participants || '[]'); } catch { participants = []; }
-    return { ...r, participants };
+    return { ...r, channel: normalizeChannel(r.channel) || r.channel, participants };
   };
   const live = (await db.all(
     `SELECT c.*, u.name AS canceled_by_name FROM canceled_sales c
@@ -1459,7 +1472,7 @@ app.post('/api/maintenance/archive', requireAuth, requireAdmin, ah(async (req, r
     const comms = await db.all('SELECT seller_id, month, amount_cents FROM commissions WHERE sale_id=?', sale.id);
     await db.run(
       'INSERT INTO archived_sales (sale_id, customer_name, product, color, channel, traffic_source, sale_date, is_bonus, bonus_cents, participants, commissions, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      sale.id, sale.customer_name, sale.product, sale.color, sale.channel, sale.traffic_source || 'organico', sale.sale_date,
+      sale.id, sale.customer_name, sale.product, sale.color, normalizeChannel(sale.channel) || sale.channel, sale.traffic_source || 'organico', sale.sale_date,
       sale.is_bonus ? 1 : 0, sale.bonus_cents || null, JSON.stringify(parts), JSON.stringify(comms.map((c) => ({ ...c, amount_cents: Number(c.amount_cents) }))),
       sale.created_by, sale.created_at
     );
@@ -1482,7 +1495,7 @@ app.post('/api/maintenance/archive', requireAuth, requireAdmin, ah(async (req, r
   for (const x of oldCanc) {
     await db.run(
       'INSERT INTO archived_canceled (sale_id, customer_name, product, color, channel, sale_date, participants, reason, note, is_bonus, bonus_cents, canceled_by, canceled_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      x.sale_id, x.customer_name, x.product, x.color, x.channel, x.sale_date, x.participants || '[]',
+      x.sale_id, x.customer_name, x.product, x.color, normalizeChannel(x.channel) || x.channel, x.sale_date, x.participants || '[]',
       x.reason || 'outros', x.note || '', x.is_bonus ? 1 : 0, x.bonus_cents || null, x.canceled_by || null, x.canceled_at || null
     );
     await db.run('DELETE FROM canceled_sales WHERE id=?', x.id);
@@ -1654,7 +1667,7 @@ app.get('/api/commissions/sales', requireAuth, requireAdmin, ah(async (req, res)
   );
   res.json({
     month: m, seller,
-    sales: rows.map((r) => ({ ...r, amount_cents: Number(r.amount_cents) || 0 })),
+    sales: rows.map((r) => ({ ...r, channel: normalizeChannel(r.channel) || r.channel, amount_cents: Number(r.amount_cents) || 0 })),
     total_cents: rows.reduce((a, r) => a + (Number(r.amount_cents) || 0), 0),
   });
 }));
@@ -1833,7 +1846,7 @@ app.get('/api/me/cancellations', requireAuth, ah(async (req, res) => {
       return parts.some((p) => Number(p.seller_id) === me);
     } catch { return false; }
   };
-  const parse = (r) => ({ ...r, participants: (() => { try { return JSON.parse(r.participants || '[]'); } catch { return []; } })() });
+  const parse = (r) => ({ ...r, channel: normalizeChannel(r.channel) || r.channel, participants: (() => { try { return JSON.parse(r.participants || '[]'); } catch { return []; } })() });
   let canceled = [];
   try {
     const rows = await db.all('SELECT * FROM canceled_sales ORDER BY id DESC LIMIT 500');
@@ -3010,11 +3023,9 @@ async function summarize(from, to, sellerId, storeId) {
   const withSeller = (sel) => sellerId ? sel + ' AND sp.seller_id=?' : sel;
 
   const credit = Number((await db.get(withSeller(creditSel), ...creditParams)).t);
-  const waSel = withSeller(creditSel.replace('sp.credit', "CASE WHEN s.channel='WhatsApp' THEN sp.credit ELSE 0 END"));
-  const crmSel = withSeller(creditSel.replace('sp.credit', "CASE WHEN s.channel='CRM' THEN sp.credit ELSE 0 END"));
+  const onlineSel = withSeller(creditSel.replace('sp.credit', `CASE WHEN ${onlineChannelSql} THEN sp.credit ELSE 0 END`));
   const presSel = withSeller(creditSel.replace('sp.credit', "CASE WHEN s.channel='Presencial' THEN sp.credit ELSE 0 END"));
-  const wa = Number((await db.get(waSel, ...creditParams)).t);
-  const crm = Number((await db.get(crmSel, ...creditParams)).t);
+  const online = Number((await db.get(onlineSel, ...creditParams)).t);
   const presencial = Number((await db.get(presSel, ...creditParams)).t);
 
   let countSel;
@@ -3028,24 +3039,28 @@ async function summarize(from, to, sellerId, storeId) {
   }
   const records = Number((await db.get(countSel, ...countParams)).t);
 
-  // vendas inteiras por canal (no geral, venda dividida conta como 1 — o 0,5 é só crédito da vendedora)
-  const chanCount = async (ch) => {
+  // registros (venda inteira) por canal; online soma Online + legados WhatsApp/CRM
+  const chanCount = async (...chs) => {
+    const inSql = chs.map(() => '?').join(',');
     if (sellerId) {
       const r = await db.get(
-        `SELECT COUNT(DISTINCT s.id) AS t FROM sales s JOIN sale_participants sp ON sp.sale_id=s.id AND sp.seller_id=? WHERE ${saleWhere} AND s.channel=?`,
-        sellerId, ...sp, ch
+        `SELECT COUNT(DISTINCT s.id) AS t FROM sales s JOIN sale_participants sp ON sp.sale_id=s.id AND sp.seller_id=? WHERE ${saleWhere} AND s.channel IN (${inSql})`,
+        sellerId, ...sp, ...chs
       );
       return Number(r.t);
     }
-    const r = await db.get(`SELECT COUNT(DISTINCT s.id) AS t FROM sales s WHERE ${saleWhere} AND s.channel=?`, ...sp, ch);
+    const r = await db.get(`SELECT COUNT(DISTINCT s.id) AS t FROM sales s WHERE ${saleWhere} AND s.channel IN (${inSql})`, ...sp, ...chs);
     return Number(r.t);
   };
-  const waRecords = await chanCount('WhatsApp');
-  const crmRecords = await chanCount('CRM');
+  const onlineRecords = await chanCount('Online', 'WhatsApp', 'CRM');
   const presRecords = await chanCount('Presencial');
 
   const conversion = calls > 0 ? (credit / calls) * 100 : null;
-  return { calls, salesCredit: credit, whatsapp: wa, crm: crm, presencial, records, waRecords, crmRecords, presRecords, conversion };
+  // aliases whatsapp/crm mantidos para PWA antigo: a soma continua igual a online
+  return {
+    calls, salesCredit: credit, online, presencial, records, onlineRecords, presRecords, conversion,
+    whatsapp: online, crm: 0, waRecords: onlineRecords, crmRecords: 0,
+  };
 }
 
 app.get('/api/stats/summary', requireAuth, ah(async (req, res) => {
@@ -3073,7 +3088,10 @@ app.get('/api/stats/summary', requireAuth, ah(async (req, res) => {
     );
     const sids = sellers.map((s) => s.id);
     if (!sids.length) {
-      return res.json({ calls: 0, salesCredit: 0, whatsapp: 0, crm: 0, presencial: 0, records: 0, waRecords: 0, crmRecords: 0, presRecords: 0, conversion: null });
+      return res.json({
+        calls: 0, salesCredit: 0, online: 0, presencial: 0, records: 0, onlineRecords: 0, presRecords: 0,
+        whatsapp: 0, crm: 0, waRecords: 0, crmRecords: 0, conversion: null,
+      });
     }
     const ph = sids.map(() => '?').join(',');
     const inSector = `s.id IN (SELECT DISTINCT sp2.sale_id FROM sale_participants sp2 WHERE sp2.seller_id IN (${ph}))`;
@@ -3082,10 +3100,11 @@ app.get('/api/stats/summary', requireAuth, ah(async (req, res) => {
     if (from) { dw += ' AND s.sale_date >= ?'; dp.push(from); }
     if (to) { dw += ' AND s.sale_date <= ?'; dp.push(to); }
     if (storeId != null) { dw += ' AND s.store_id = ?'; dp.push(storeId); }
-    const cnt = async (ch) => {
+    const cnt = async (...chs) => {
+      const chSql = chs.length ? ` AND s.channel IN (${chs.map(() => '?').join(',')})` : '';
       const r = await db.get(
-        `SELECT COUNT(DISTINCT s.id) AS t FROM sales s WHERE ${dw}${ch ? ' AND s.channel=?' : ''}`,
-        ...sids, ...dp, ...(ch ? [ch] : [])
+        `SELECT COUNT(DISTINCT s.id) AS t FROM sales s WHERE ${dw}${chSql}`,
+        ...sids, ...dp, ...chs
       );
       return Number(r.t);
     };
@@ -3095,21 +3114,24 @@ app.get('/api/stats/summary', requireAuth, ah(async (req, res) => {
     if (to) { cw += ' AND date <= ?'; cp.push(to); }
     const callsRow = await db.get(`SELECT COALESCE(SUM(quantity),0) AS t FROM call_records WHERE seller_id IN (${ph}) AND ${cw}`, ...sids, ...cp);
     const calls = Number(callsRow.t);
-    const credSum = async (ch) => {
+    const credSum = async (...chs) => {
+      const chSql = chs.length ? ` AND s.channel IN (${chs.map(() => '?').join(',')})` : '';
       const r = await db.get(
-        `SELECT COALESCE(SUM(sp.credit),0) AS t FROM sale_participants sp JOIN sales s ON s.id=sp.sale_id WHERE sp.seller_id IN (${ph})${from ? ' AND s.sale_date >= ?' : ''}${to ? ' AND s.sale_date <= ?' : ''}${storeId != null ? ' AND s.store_id = ?' : ''}${ch ? ' AND s.channel=?' : ''}`,
-        ...sids, ...dp, ...(ch ? [ch] : [])
+        `SELECT COALESCE(SUM(sp.credit),0) AS t FROM sale_participants sp JOIN sales s ON s.id=sp.sale_id WHERE sp.seller_id IN (${ph})${from ? ' AND s.sale_date >= ?' : ''}${to ? ' AND s.sale_date <= ?' : ''}${storeId != null ? ' AND s.store_id = ?' : ''}${chSql}`,
+        ...sids, ...dp, ...chs
       );
       return Number(r.t);
     };
-    const salesCredit = await credSum(null);
-    const records = await cnt(null);
+    const salesCredit = await credSum();
+    const records = await cnt();
+    const online = await credSum('Online', 'WhatsApp', 'CRM');
+    const presencial = await credSum('Presencial');
+    const onlineRecords = await cnt('Online', 'WhatsApp', 'CRM');
+    const presRecords = await cnt('Presencial');
     return res.json({
-      calls, salesCredit,
-      whatsapp: await credSum('WhatsApp'), crm: await credSum('CRM'), presencial: await credSum('Presencial'),
-      records,
-      waRecords: await cnt('WhatsApp'), crmRecords: await cnt('CRM'), presRecords: await cnt('Presencial'),
-      conversion: calls > 0 ? (records / calls) * 100 : null,
+      calls, salesCredit, online, presencial, records, onlineRecords, presRecords,
+      whatsapp: online, crm: 0, waRecords: onlineRecords, crmRecords: 0,
+      conversion: calls > 0 ? (salesCredit / calls) * 100 : null,
     });
   }
   res.json(await summarize(from || null, to || null, sid, storeId));
@@ -3144,7 +3166,7 @@ app.get('/api/stats/ranking', requireAuth, requireManager, ah(async (req, res) =
   }
   const rows = await Promise.all(sellers.map(async (s) => {
     const st = await summarize(from || null, to || null, s.id, scope.storeId);
-    return { seller_id: s.id, name: s.name, sector: s.sector || 'online', store_id: s.store_id, store_name: s.store_name || 'Sede', avatar_url: s.avatar_url || null, calls: st.calls, sales: st.salesCredit, whatsapp: st.whatsapp, crm: st.crm, presencial: st.presencial, conversion: st.conversion };
+    return { seller_id: s.id, name: s.name, sector: s.sector || 'online', store_id: s.store_id, store_name: s.store_name || 'Sede', avatar_url: s.avatar_url || null, calls: st.calls, sales: st.salesCredit, online: st.online, presencial: st.presencial, whatsapp: st.whatsapp, crm: st.crm, conversion: st.conversion };
   }));
   rows.sort((a, b) => b.sales - a.sales || b.calls - a.calls);
   res.json({ ranking: rows });
@@ -3221,7 +3243,7 @@ app.get('/api/stats/seller/:id', requireAuth, ah(async (req, res) => {
       let parts = [];
       try { parts = JSON.parse(r.participants || '[]'); } catch { parts = []; }
       if (!parts.some((p) => Number(p.seller_id) === targetId)) continue;
-      canceledRaw.push({ ...r, participants: parts, archived: table === 'archived_canceled' ? 1 : 0 });
+      canceledRaw.push({ ...r, channel: normalizeChannel(r.channel) || r.channel, participants: parts, archived: table === 'archived_canceled' ? 1 : 0 });
     }
   }
   const seenCanc = new Set();
@@ -3245,9 +3267,10 @@ app.get('/api/stats/seller/:id', requireAuth, ah(async (req, res) => {
       sales: pct(current.salesCredit, compare.salesCredit),
       calls: pct(current.calls, compare.calls),
       conversion: pct(current.conversion, compare.conversion),
+      online: pct(current.online, compare.online),
+      presencial: pct(current.presencial, compare.presencial),
       whatsapp: pct(current.whatsapp, compare.whatsapp),
       crm: pct(current.crm, compare.crm),
-      presencial: pct(current.presencial, compare.presencial),
     } : null,
     daily, dailyCalls,
     history,
@@ -3284,19 +3307,24 @@ app.get('/api/report/daily', requireAuth, requireManager, ah(async (req, res) =>
   }
   const allRows = await Promise.all(sellers.map(async (s) => {
     const st = await summarize(date, date, s.id, scope.storeId);
-    return { seller_id: s.id, name: s.name, sector: s.sector || 'online', store_name: s.store_name || 'Sede', calls: st.calls, sales: st.salesCredit };
+    return { seller_id: s.id, name: s.name, sector: s.sector || 'online', store_name: s.store_name || 'Sede', calls: st.calls, sales: st.salesCredit, online: st.online, presencial: st.presencial };
   }));
   const summary = {
     calls: allRows.reduce((a, r) => a + r.calls, 0),
     salesCredit: allRows.reduce((a, r) => a + r.sales, 0),
+    online: allRows.reduce((a, r) => a + r.online, 0),
+    presencial: allRows.reduce((a, r) => a + r.presencial, 0),
     records: 0,
   };
+  summary.conversion = summary.calls > 0 ? (summary.salesCredit / summary.calls) * 100 : null;
   if (!validSector(sector)) {
     const full = await summarize(date, date, null, scope.storeId);
     summary.records = full.records;
-    summary.waRecords = full.waRecords;
-    summary.crmRecords = full.crmRecords;
+    summary.onlineRecords = full.onlineRecords;
     summary.presRecords = full.presRecords;
+    // aliases antigos (PWA em cache) — sem CRM separado
+    summary.waRecords = full.onlineRecords;
+    summary.crmRecords = 0;
   } else {
     const sids = sellers.map((s) => s.id);
     if (sids.length) {
@@ -3321,7 +3349,7 @@ app.get('/api/report/daily', requireAuth, requireManager, ah(async (req, res) =>
       const full = await saleWithParticipants(sale);
       const me = full.participants.find((p) => p.seller_id === s.id);
       const partners = full.participants.filter((p) => p.seller_id !== s.id).map((p) => p.seller_name);
-      return { product: sale.product, channel: sale.channel, store_name: full.store_name, credit: Number(me ? me.credit : 0), partners };
+      return { product: sale.product, channel: normalizeChannel(sale.channel) || sale.channel, store_name: full.store_name, credit: Number(me ? me.credit : 0), partners };
     }));
     return { seller_id: s.id, name: s.name, sector: s.sector || 'online', store_name: s.store_name || 'Sede', active: !!s.active, calls: st.calls, credit: st.salesCredit, records: sales.length, sales };
   }));
@@ -3363,19 +3391,24 @@ app.get('/api/report/monthly', requireAuth, requireManager, ah(async (req, res) 
   }
   const allRows = await Promise.all(sellers.map(async (s) => {
     const st = await summarize(from, to, s.id, scope.storeId);
-    return { seller_id: s.id, name: s.name, sector: s.sector || 'online', store_name: s.store_name || 'Sede', calls: st.calls, sales: st.salesCredit };
+    return { seller_id: s.id, name: s.name, sector: s.sector || 'online', store_name: s.store_name || 'Sede', calls: st.calls, sales: st.salesCredit, online: st.online, presencial: st.presencial };
   }));
   const summary = {
     calls: allRows.reduce((a, r) => a + r.calls, 0),
     salesCredit: allRows.reduce((a, r) => a + r.sales, 0),
+    online: allRows.reduce((a, r) => a + r.online, 0),
+    presencial: allRows.reduce((a, r) => a + r.presencial, 0),
     records: 0,
   };
+  summary.conversion = summary.calls > 0 ? (summary.salesCredit / summary.calls) * 100 : null;
   if (!validSector(sector)) {
     const full = await summarize(from, to, null, scope.storeId);
     summary.records = full.records;
-    summary.waRecords = full.waRecords;
-    summary.crmRecords = full.crmRecords;
+    summary.onlineRecords = full.onlineRecords;
     summary.presRecords = full.presRecords;
+    // aliases antigos (PWA em cache) — sem CRM separado
+    summary.waRecords = full.onlineRecords;
+    summary.crmRecords = 0;
   } else {
     const sids = sellers.map((s) => s.id);
     if (sids.length) {
@@ -3400,7 +3433,7 @@ app.get('/api/report/monthly', requireAuth, requireManager, ah(async (req, res) 
       const full = await saleWithParticipants(sale);
       const me = full.participants.find((p) => p.seller_id === s.id);
       const partners = full.participants.filter((p) => p.seller_id !== s.id).map((p) => p.seller_name);
-      return { product: sale.product, channel: sale.channel, store_name: full.store_name, credit: Number(me ? me.credit : 0), partners };
+      return { product: sale.product, channel: normalizeChannel(sale.channel) || sale.channel, store_name: full.store_name, credit: Number(me ? me.credit : 0), partners };
     }));
     return { seller_id: s.id, name: s.name, sector: s.sector || 'online', store_name: s.store_name || 'Sede', active: !!s.active, calls: st.calls, credit: st.salesCredit, records: sales.length, sales };
   }));

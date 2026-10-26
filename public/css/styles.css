@@ -63,7 +63,7 @@ a{color:inherit}
 /* ---------- transações ---------- */
 .tx{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:12px 14px;margin-bottom:10px;box-shadow:var(--shadow);max-width:100%;min-width:0;overflow:hidden}
 .tx-ico{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-size:20px;background:var(--brand-soft);flex:none}
-.tx-ico.wa{background:#e7f6df}.tx-ico.crm{background:#e2ecfb}
+.tx-ico.wa{background:#e7f6df}.tx-ico.crm{background:#e2ecfb}.tx-ico.pres{background:#fef9c3}
 .tx-mid{flex:1;min-width:0}
 .tx-mid b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tx-mid span{font-size:12px;color:var(--muted)}
@@ -125,7 +125,7 @@ th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);overf
 .chip.cancel-count{background:#fee2e2;color:#991b1b;font-size:11px;padding:3px 10px}
 .chip{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:800;background:#f3f4f6}
 .chip.wa{background:#dcfce7;color:#166534}.chip.crm{background:#dbeafe;color:#1e40af}.chip.lime{background:#fef9c3;color:#854d0e}
-.ch-wa{color:#166534}.ch-crm{color:#1e40af}.ch-pres{color:#854d0e}
+.ch-wa,.ch-online{color:#166534}.ch-crm{color:#1e40af}.ch-pres{color:#854d0e}
 .pill-filter{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;margin-top:14px;padding-bottom:8px;max-width:100%;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .pill-filter::-webkit-scrollbar{display:none}
 .pill-filter button{white-space:nowrap;flex:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:9px 14px;font-weight:700;cursor:pointer;color:var(--ink);min-height:44px}
