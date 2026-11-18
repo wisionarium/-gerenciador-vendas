@@ -380,13 +380,16 @@ function bindPeriodPills(cb) {
 }
 
 const chanChip = (ch) => ch === 'WhatsApp' ? 'wa' : ch === 'Presencial' ? 'lime' : 'crm';
+const trafficTag = (t) => t === 'anuncios'
+  ? `<span class="chip" style="background:#e0f2fe;color:#0284c7;font-weight:600;font-size:11px;padding:2px 7px" title="Origem: Anúncios">📢 Anúncios</span>`
+  : `<span class="chip" style="background:#f0fdf4;color:#16a34a;font-weight:600;font-size:11px;padding:2px 7px" title="Origem: Orgânico">🌱 Orgânico</span>`;
 function saleCard(s, delBtn = '') {
   const parts = (s.participants || []).map((p) => `${esc(p.seller_name)} → ${fmtV(p.credit)}`).join(' · ');
   return `
   <div class="sale-card" style="padding:10px 12px">
     <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap">
       <b>${esc(s.customer_name)}${s.is_bonus ? ' ⭐' : ''}</b>
-      <span style="white-space:nowrap">${s.store_name && s.store_name !== 'Sede' ? `${storeTag(s.store_name)} ` : ''}<span class="chip ${chanChip(s.channel)}">${esc(s.channel)}</span>${s.is_bonus && s.bonus_cents != null ? ` <span class="chip" title="Bônus exclusivo">🎁 ${fmtBRL(s.bonus_cents)}</span>` : ''}</span>
+      <span style="white-space:nowrap">${s.store_name && s.store_name !== 'Sede' ? `${storeTag(s.store_name)} ` : ''}<span class="chip ${chanChip(s.channel)}">${esc(s.channel)}</span> ${trafficTag(s.traffic_source)}${s.is_bonus && s.bonus_cents != null ? ` <span class="chip" title="Bônus exclusivo">🎁 ${fmtBRL(s.bonus_cents)}</span>` : ''}</span>
     </div>
     <div class="muted" style="font-size:12.5px;margin-top:2px">${esc(s.product)} • ${esc(s.color)} • ${fmtDateBR(s.sale_date)} • 👥 ${parts}</div>
     ${delBtn ? `<div class="sale-foot" style="margin-top:4px">${delBtn}</div>` : ''}
@@ -407,7 +410,7 @@ function sellerHistoryCard(x, sellerId) {
   ].join(' • ');
   const tags = canceled
     ? '<span class="chip cancel">CANCELADO</span>'
-    : `<span class="hist-store">${x.store_name && x.store_name !== 'Sede' ? storeTag(x.store_name) : ''}<span class="chip ${chanChip(x.channel)}">${esc(x.channel)}</span>${x.is_bonus && x.bonus_cents != null ? ` <span class="chip" title="Bônus exclusivo">🎁 ${fmtBRL(x.bonus_cents)}</span>` : ''}</span>`;
+    : `<span class="hist-store">${x.store_name && x.store_name !== 'Sede' ? storeTag(x.store_name) : ''}<span class="chip ${chanChip(x.channel)}">${esc(x.channel)}</span> ${trafficTag(x.traffic_source)}${x.is_bonus && x.bonus_cents != null ? ` <span class="chip" title="Bônus exclusivo">🎁 ${fmtBRL(x.bonus_cents)}</span>` : ''}</span>`;
   return `
   <div class="sale-card hist-card${canceled ? ' is-canceled' : ''}">
     <div class="hist-head">
@@ -1457,6 +1460,11 @@ function modalSale(sellers, stores) {
       <select id="sStore">${saleStores.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
       <label>Canal *</label>
       <select id="sChannel"><option>WhatsApp</option><option>CRM</option><option>Presencial</option></select>
+      <label>Origem do Tráfego *</label>
+      <select id="sTraffic">
+        <option value="organico">🌱 Orgânico</option>
+        <option value="anuncios">📢 Anúncios</option>
+      </select>
       <label>Data</label><input type="date" id="sDate" value="${todayISO()}" max="${todayISO()}">
       <label>Participantes (1 a 4) *</label>
       <details class="tray" id="pTray">
@@ -1536,6 +1544,7 @@ function modalSale(sellers, stores) {
           product: $('#sProduct').value.trim(),
           color: $('#sColor').value.trim(),
           channel: $('#sChannel').value,
+          traffic_source: $('#sTraffic').value || 'organico',
           sale_date: $('#sDate').value || todayISO(),
           store_id: Number($('#sStore').value),
           participant_ids: pids,
@@ -1614,6 +1623,11 @@ function modalEditSale(sale, sellers, stores, onSaved) {
       <select id="eStore">${editStores.map((s) => `<option value="${s.id}" ${Number(sale.store_id) === Number(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       <label>Canal *</label>
       <select id="eChannel"><option ${sale.channel === 'WhatsApp' ? 'selected' : ''}>WhatsApp</option><option ${sale.channel === 'CRM' ? 'selected' : ''}>CRM</option><option ${sale.channel === 'Presencial' ? 'selected' : ''}>Presencial</option></select>
+      <label>Origem do Tráfego *</label>
+      <select id="eTraffic">
+        <option value="organico" ${sale.traffic_source === 'anuncios' ? '' : 'selected'}>🌱 Orgânico</option>
+        <option value="anuncios" ${sale.traffic_source === 'anuncios' ? 'selected' : ''}>📢 Anúncios</option>
+      </select>
       <label>Data</label><input type="date" id="eDate" value="${esc(sale.sale_date)}" max="${todayISO()}">
       <label>Participantes (1 a 4) *</label>
       <details class="tray" id="eTray">
@@ -1694,6 +1708,7 @@ function modalEditSale(sale, sellers, stores, onSaved) {
           product: $('#eProduct').value.trim(),
           color: $('#eColor').value.trim(),
           channel: $('#eChannel').value,
+          traffic_source: $('#eTraffic').value || 'organico',
           sale_date: $('#eDate').value || sale.sale_date,
           store_id: Number($('#eStore').value),
           participant_ids: pids,
@@ -1912,10 +1927,11 @@ async function viewAllSales(app) {
         <div class="row"><div style="flex:1"><label>De</label><input type="date" id="saleFrom" value="${salesPeriod.key === 'custom' ? esc(salesPeriod.from || '') : ''}"></div>
         <div style="flex:1"><label>Até</label><input type="date" id="saleTo" value="${salesPeriod.key === 'custom' ? esc(salesPeriod.to || '') : ''}"></div></div>
       </div>
-      <div class="row" style="margin-top:10px;flex-wrap:nowrap;align-items:center">
-        <select id="fSellerSales" style="flex:1"><option value="">Todas as vendedoras</option></select>
-        ${isManager ? '' : `<select id="fStoreSales" style="flex:1"><option value="">Todas as lojas</option>${stores.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>`}
-        <select id="ch" style="flex:0 1 200px"><option value="">Todos os canais</option><option>WhatsApp</option><option>CRM</option><option>Presencial</option></select>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap;align-items:center;gap:8px">
+        <select id="fSellerSales" style="flex:1;min-width:140px"><option value="">Todas as vendedoras</option></select>
+        ${isManager ? '' : `<select id="fStoreSales" style="flex:1;min-width:140px"><option value="">Todas as lojas</option>${stores.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>`}
+        <select id="ch" style="flex:1;min-width:130px"><option value="">Todos os canais</option><option>WhatsApp</option><option>CRM</option><option>Presencial</option></select>
+        <select id="fTrafficSales" style="flex:1;min-width:130px"><option value="">Todo tráfego</option><option value="organico">🌱 Orgânico</option><option value="anuncios">📢 Anúncios</option></select>
         <button class="btn btn-primary" id="go">Filtrar</button>
       </div>
     </div>
@@ -1930,7 +1946,7 @@ async function viewAllSales(app) {
     const stid = $('#fStoreSales')?.value || '';
     const pFrom = salesPeriod.from || '';
     const pTo = salesPeriod.to || '';
-    const qs = new URLSearchParams({ ...(pFrom ? { from: pFrom } : {}), ...(pTo ? { to: pTo } : {}), ...(sid ? { seller_id: sid } : {}), ...(stid ? { store_id: stid } : {}), ...($('#ch').value ? { channel: $('#ch').value } : {}), ...($('#q').value ? { q: $('#q').value } : {}) });
+    const qs = new URLSearchParams({ ...(pFrom ? { from: pFrom } : {}), ...(pTo ? { to: pTo } : {}), ...(sid ? { seller_id: sid } : {}), ...(stid ? { store_id: stid } : {}), ...($('#ch').value ? { channel: $('#ch').value } : {}), ...($('#fTrafficSales')?.value ? { traffic_source: $('#fTrafficSales').value } : {}), ...($('#q').value ? { q: $('#q').value } : {}) });
     const { sales } = await api(`/api/sales?${qs}`);
     const totalEl = $('#saleTotal');
     if (totalEl) {
@@ -1964,6 +1980,8 @@ async function viewAllSales(app) {
   $('#go').onclick = load;
   $('#fSellerSales').onchange = load;
   $('#ch').onchange = load;
+  const ftSales = $('#fTrafficSales');
+  if (ftSales) ftSales.onchange = load;
   const fsSales = $('#fStoreSales');
   if (fsSales) fsSales.onchange = load;
   // datas: dia específico, atalhos (Hoje/Ontem/Semana/Mês) ou De/Até
@@ -3897,6 +3915,141 @@ async function viewSellerDetail(app, id) {
 let reportSector = '';
 let reportStore = '';
 let reportMode = 'dia';
+
+function downloadTrafficCSV(reportData) {
+  const { from, to, sales } = reportData;
+  const header = ['Data', 'ID', 'Cliente', 'Produto', 'Cor', 'Canal', 'Origem do Tráfego', 'Loja', 'Participantes', 'Crédito', 'Bônus'];
+  const rows = sales.map((s) => [
+    fmtDateBR(s.sale_date),
+    s.id,
+    s.customer_name,
+    s.product,
+    s.color,
+    s.channel,
+    s.traffic_source === 'anuncios' ? 'Anúncios' : 'Orgânico',
+    s.store_name || 'Sede',
+    (s.participants || []).map((p) => `${p.seller_name} (${p.credit})`).join(' + '),
+    (s.participants || []).reduce((a, p) => a + Number(p.credit || 0), 0).toFixed(1),
+    s.is_bonus ? 'Sim' : 'Não'
+  ]);
+  const csvContent = '\uFEFF' + [header, ...rows].map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  saveBlob(new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }), `relatorio-trafego-${from}-a-${to}.csv`);
+  toast('CSV de tráfego baixado com sucesso!');
+}
+
+async function downloadTrafficExcel(reportData) {
+  if (!window.ExcelJS) return toast('Gerador de Excel carregando. Aguarde um instante.', 'err');
+  toast('Gerando planilha Excel…');
+  try {
+    const { from, to, summary, sales } = reportData;
+    const wb = new window.ExcelJS.Workbook();
+    wb.creator = 'SellDay';
+
+    const ws = wb.addWorksheet('Vendas Detalhadas');
+    const head = ['Data', 'ID', 'Cliente', 'Produto', 'Cor', 'Canal', 'Origem do Tráfego', 'Loja', 'Participantes', 'Crédito', 'Bônus'];
+    const widths = [14, 8, 26, 20, 14, 14, 20, 16, 28, 10, 10];
+    ws.columns = head.map((h, i) => ({ header: h, key: 'c' + i, width: widths[i] }));
+
+    for (const s of sales) {
+      const isAnuncio = (s.traffic_source || 'organico') === 'anuncios';
+      const row = ws.addRow({
+        c0: fmtDateBR(s.sale_date),
+        c1: s.id,
+        c2: s.customer_name,
+        c3: s.product,
+        c4: s.color,
+        c5: s.channel,
+        c6: isAnuncio ? 'Anúncios' : 'Orgânico',
+        c7: s.store_name || 'Sede',
+        c8: (s.participants || []).map((p) => `${p.seller_name} (${p.credit})`).join(', '),
+        c9: (s.participants || []).reduce((a, p) => a + Number(p.credit || 0), 0),
+        c10: s.is_bonus ? 'Sim' : 'Não'
+      });
+      const trafficCell = row.getCell(7);
+      trafficCell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: isAnuncio ? 'FFDDF4FF' : 'FFE8F8ED' }
+      };
+      trafficCell.font = { bold: true, color: { argb: isAnuncio ? 'FF0284C7' : 'FF16A34A' } };
+    }
+    styleSheet(ws, { numCols: [1, 9], rightCols: [1, 9] });
+
+    const wsResumo = wb.addWorksheet('Resumo Indicadores');
+    wsResumo.columns = [
+      { header: 'Indicador', key: 'm', width: 28 },
+      { header: 'Valor', key: 'v', width: 18 },
+      { header: 'Detalhes', key: 'o', width: 36 }
+    ];
+    wsResumo.addRow({ m: 'Período', v: `${fmtDateBR(from)} até ${fmtDateBR(to)}`, o: '' });
+    wsResumo.addRow({ m: 'Total de Vendas', v: summary.totalSales, o: `${summary.totalCredit} créditos totais` });
+    wsResumo.addRow({ m: 'Vendas Orgânico', v: summary.organicoCount, o: `${summary.organicoPercent}% do total` });
+    wsResumo.addRow({ m: '  - Orgânico WhatsApp', v: summary.organicoByChannel.WhatsApp, o: '' });
+    wsResumo.addRow({ m: '  - Orgânico CRM', v: summary.organicoByChannel.CRM, o: '' });
+    wsResumo.addRow({ m: '  - Orgânico Presencial', v: summary.organicoByChannel.Presencial, o: '' });
+    wsResumo.addRow({ m: 'Vendas Anúncios', v: summary.anunciosCount, o: `${summary.anunciosPercent}% do total` });
+    wsResumo.addRow({ m: '  - Anúncios WhatsApp', v: summary.anunciosByChannel.WhatsApp, o: '' });
+    wsResumo.addRow({ m: '  - Anúncios CRM', v: summary.anunciosByChannel.CRM, o: '' });
+    wsResumo.addRow({ m: '  - Anúncios Presencial', v: summary.anunciosByChannel.Presencial, o: '' });
+    styleSheet(wsResumo, { rightCols: [1] });
+
+    const buf = await wb.xlsx.writeBuffer();
+    saveBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `relatorio-trafego-${from}-a-${to}.xlsx`);
+    toast('Excel de tráfego baixado com sucesso!');
+  } catch (e) {
+    toast('Falha ao gerar Excel: ' + e.message, 'err');
+  }
+}
+
+function downloadTrafficXML(reportData) {
+  const { from, to, summary, sales } = reportData;
+  const escXml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
+  xml += `<relatorio_trafego periodo_de="${escXml(from)}" periodo_ate="${escXml(to)}" gerado_em="${new Date().toISOString()}">\n`;
+  xml += '  <resumo>\n';
+  xml += `    <total_vendas>${summary.totalSales}</total_vendas>\n`;
+  xml += `    <total_creditos>${summary.totalCredit}</total_creditos>\n`;
+  xml += '    <organico>\n';
+  xml += `      <quantidade>${summary.organicoCount}</quantidade>\n`;
+  xml += `      <porcentagem>${summary.organicoPercent}%</porcentagem>\n`;
+  xml += '      <canais>\n';
+  xml += `        <whatsapp>${summary.organicoByChannel.WhatsApp}</whatsapp>\n`;
+  xml += `        <crm>${summary.organicoByChannel.CRM}</crm>\n`;
+  xml += `        <presencial>${summary.organicoByChannel.Presencial}</presencial>\n`;
+  xml += '      </canais>\n';
+  xml += '    </organico>\n';
+  xml += '    <anuncios>\n';
+  xml += `      <quantidade>${summary.anunciosCount}</quantidade>\n`;
+  xml += `      <porcentagem>${summary.anunciosPercent}%</porcentagem>\n`;
+  xml += '      <canais>\n';
+  xml += `        <whatsapp>${summary.anunciosByChannel.WhatsApp}</whatsapp>\n`;
+  xml += `        <crm>${summary.anunciosByChannel.CRM}</crm>\n`;
+  xml += `        <presencial>${summary.anunciosByChannel.Presencial}</presencial>\n`;
+  xml += '      </canais>\n';
+  xml += '    </anuncios>\n';
+  xml += '  </resumo>\n';
+  xml += '  <vendas>\n';
+  for (const s of sales) {
+    xml += '    <venda>\n';
+    xml += `      <id>${s.id}</id>\n`;
+    xml += `      <data>${escXml(s.sale_date)}</data>\n`;
+    xml += `      <cliente>${escXml(s.customer_name)}</cliente>\n`;
+    xml += `      <produto>${escXml(s.product)}</produto>\n`;
+    xml += `      <cor>${escXml(s.color)}</cor>\n`;
+    xml += `      <canal>${escXml(s.channel)}</canal>\n`;
+    xml += `      <origem_trafego>${escXml(s.traffic_source || 'organico')}</origem_trafego>\n`;
+    xml += `      <loja>${escXml(s.store_name || 'Sede')}</loja>\n`;
+    xml += `      <participantes>${escXml((s.participants || []).map((p) => `${p.seller_name} (${p.credit})`).join(', '))}</participantes>\n`;
+    xml += `      <credito_total>${(s.participants || []).reduce((a, p) => a + Number(p.credit || 0), 0)}</credito_total>\n`;
+    xml += `      <is_bonus>${s.is_bonus ? 1 : 0}</is_bonus>\n`;
+    xml += '    </venda>\n';
+  }
+  xml += '  </vendas>\n';
+  xml += '</relatorio_trafego>';
+  saveBlob(new Blob([xml], { type: 'application/xml;charset=utf-8;' }), `relatorio-trafego-${from}-a-${to}.xml`);
+  toast('XML de tráfego baixado com sucesso!');
+}
+
 async function viewReport(app) {
   const t = todayISO();
   const mk = t.slice(0, 7);
@@ -3908,15 +4061,24 @@ async function viewReport(app) {
     <div class="mini-pills" id="repMode" style="margin-bottom:10px">
       <button data-m="dia" class="${reportMode === 'dia' ? 'on' : ''}">Dia</button>
       <button data-m="mes" class="${reportMode === 'mes' ? 'on' : ''}">Mês</button>
+      <button data-m="trafego" class="${reportMode === 'trafego' ? 'on' : ''}">Tráfego</button>
     </div>
-    <div class="row" style="margin:10px 0">
-      <div id="repDateWrap" style="flex:1;min-width:0;display:${reportMode === 'dia' ? 'block' : 'none'}"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Data:</span><input type="date" id="rDate" value="${t}" max="${t}" style="width:100%"></div>
-      <div id="repMonthWrap" style="flex:1;min-width:0;display:${reportMode === 'mes' ? 'block' : 'none'}"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Mês:</span><input type="month" id="rMonth" value="${mk}" max="${mk}" style="width:100%"></div>
-      ${isManager ? '' : `<div id="repStoreWrap" style="flex:1;min-width:0"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Empresa:</span><select id="rStore" style="width:100%"><option value="">Todas</option>${stores.map((s) => `<option value="${s.id}" ${String(reportStore) === String(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>`}
-      <div id="repSectorWrap" style="flex:1;min-width:0"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Online / Presencial:</span><select id="rSector" style="width:100%"><option value="">Todos</option><option value="online" ${reportSector === 'online' ? 'selected' : ''}>Online</option><option value="presencial" ${reportSector === 'presencial' ? 'selected' : ''}>Presencial</option></select></div>
+    <div class="row" style="margin:10px 0;flex-wrap:wrap;gap:8px">
+      <div id="repDateWrap" style="flex:1;min-width:140px;display:${reportMode === 'dia' ? 'block' : 'none'}"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Data:</span><input type="date" id="rDate" value="${t}" max="${t}" style="width:100%"></div>
+      <div id="repMonthWrap" style="flex:1;min-width:140px;display:${reportMode === 'mes' ? 'block' : 'none'}"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Mês:</span><input type="month" id="rMonth" value="${mk}" max="${mk}" style="width:100%"></div>
+      
+      <div id="repTrafficWrap" style="flex:2;min-width:280px;display:${reportMode === 'trafego' ? 'flex' : 'none'};gap:8px;flex-wrap:wrap">
+        <div style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">De:</span><input type="date" id="rtFrom" value="${mk}-01" style="width:100%"></div>
+        <div style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Até:</span><input type="date" id="rtTo" value="${t}" style="width:100%"></div>
+        <div style="flex:1;min-width:140px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Origem:</span><select id="rtSource" style="width:100%"><option value="">Todas (Orgânico + Anúncios)</option><option value="organico">🌱 Orgânico</option><option value="anuncios">📢 Anúncios</option></select></div>
+        <div style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Canal:</span><select id="rtChannel" style="width:100%"><option value="">Todos os canais</option><option value="WhatsApp">WhatsApp</option><option value="CRM">CRM</option><option value="Presencial">Presencial</option></select></div>
+      </div>
+
+      ${isManager ? '' : `<div id="repStoreWrap" style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Empresa:</span><select id="rStore" style="width:100%"><option value="">Todas</option>${stores.map((s) => `<option value="${s.id}" ${String(reportStore) === String(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>`}
+      <div id="repSectorWrap" style="flex:1;min-width:130px;display:${reportMode === 'trafego' ? 'none' : 'block'}"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Online / Presencial:</span><select id="rSector" style="width:100%"><option value="">Todos</option><option value="online" ${reportSector === 'online' ? 'selected' : ''}>Online</option><option value="presencial" ${reportSector === 'presencial' ? 'selected' : ''}>Presencial</option></select></div>
     </div>
     <div style="height:10px"></div><button class="btn btn-primary" id="rGo">Gerar</button></div><div id="rBody" style="margin-top:12px"></div>`;
-  // filial é tudo presencial: sem filtro Online/Presencial (só em Todas/Sede)
+
   const syncSectorPills = () => {
     let branch = false;
     if (isManager) branch = (store.user.store_name || 'Sede') !== 'Sede';
@@ -3930,8 +4092,9 @@ async function viewReport(app) {
       if (rs) rs.value = '';
     }
     const el = $('#repSectorWrap');
-    if (el) el.style.display = branch ? 'none' : '';
+    if (el) el.style.display = (branch || reportMode === 'trafego') ? 'none' : '';
   };
+
   const repStoreEl = $('#rStore');
   if (repStoreEl) repStoreEl.onchange = () => {
     reportStore = repStoreEl.value;
@@ -3944,15 +4107,130 @@ async function viewReport(app) {
     load();
   };
   syncSectorPills();
+
   $('#repMode').onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
     reportMode = b.dataset.m;
     $$('#repMode button').forEach((x) => x.classList.toggle('on', x === b));
     $('#repDateWrap').style.display = reportMode === 'dia' ? 'block' : 'none';
     $('#repMonthWrap').style.display = reportMode === 'mes' ? 'block' : 'none';
+    $('#repTrafficWrap').style.display = reportMode === 'trafego' ? 'flex' : 'none';
+    syncSectorPills();
     load();
   };
+
+  const loadTraffic = async () => {
+    const fromVal = $('#rtFrom')?.value || `${mk}-01`;
+    const toVal = $('#rtTo')?.value || t;
+    const srcVal = $('#rtSource')?.value || '';
+    const chVal = $('#rtChannel')?.value || '';
+    const qs = new URLSearchParams({
+      from: fromVal,
+      to: toVal,
+      ...(reportStore ? { store_id: reportStore } : {}),
+      ...(srcVal ? { traffic_source: srcVal } : {}),
+      ...(chVal ? { channel: chVal } : {})
+    });
+
+    const reportData = await api(`/api/report/traffic?${qs}`);
+    const { summary, sales, store } = reportData;
+    const periodLabel = `${fmtDateBR(fromVal)} a ${fmtDateBR(toVal)}`;
+
+    const saleLineTxt = (s) => {
+      const parts = (s.participants || []).map((p) => `${p.seller_name} (${p.credit})`).join(' + ');
+      return `• ${fmtDateBR(s.sale_date)}: ${s.customer_name} — ${s.product} (${s.color}) [${s.channel}] [${s.traffic_source === 'anuncios' ? 'ANÚNCIOS' : 'ORGÂNICO'}]${s.store_name && s.store_name !== 'Sede' ? ` (${s.store_name})` : ''}${parts ? ' — ' + parts : ''}`;
+    };
+
+    const msg =
+      `*RELATÓRIO DE TRÁFEGO${store ? ` [${store.toUpperCase()}]` : ''} - ${periodLabel}*\n\n` +
+      `🎯 *Total de Vendas:* ${fmtInt(summary.totalSales)} (${fmtV(summary.totalCredit)} créditos)\n` +
+      `🌱 *Orgânico:* ${fmtInt(summary.organicoCount)} vendas (${summary.organicoPercent}%)\n` +
+      `   WhatsApp: ${summary.organicoByChannel.WhatsApp} | CRM: ${summary.organicoByChannel.CRM} | Presencial: ${summary.organicoByChannel.Presencial}\n` +
+      `📢 *Anúncios:* ${fmtInt(summary.anunciosCount)} vendas (${summary.anunciosPercent}%)\n` +
+      `   WhatsApp: ${summary.anunciosByChannel.WhatsApp} | CRM: ${summary.anunciosByChannel.CRM} | Presencial: ${summary.anunciosByChannel.Presencial}\n\n` +
+      (sales.length ? `*DETALHAMENTO (${sales.length} vendas):*\n${sales.map(saleLineTxt).join('\n')}` : `_Nenhuma venda registrada no período._`);
+
+    $('#rBody').innerHTML = `
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
+          <div>
+            <h3 style="margin:0">Relatório de Tráfego</h3>
+            <p class="muted" style="margin:2px 0 0;font-size:13px">Período: ${periodLabel}${store ? ` • Loja: ${esc(store)}` : ''}</p>
+          </div>
+        </div>
+
+        <div class="row" style="gap:10px;margin:14px 0;flex-wrap:wrap">
+          <div class="card" style="flex:1;min-width:140px;text-align:center;padding:12px;background:#f8fafc">
+            <span class="muted" style="font-size:11px;font-weight:700">TOTAL DE VENDAS</span>
+            <div style="font-size:26px;font-weight:800;margin:4px 0 2px">${fmtInt(summary.totalSales)}</div>
+            <span class="muted" style="font-size:11px">${fmtV(summary.totalCredit)} créditos</span>
+          </div>
+          <div class="card" style="flex:1;min-width:160px;text-align:center;padding:12px;background:#f0fdf4;border:1px solid #bbf7d0">
+            <span style="font-size:11px;font-weight:700;color:#16a34a">🌱 ORGÂNICO</span>
+            <div style="font-size:26px;font-weight:800;color:#16a34a;margin:4px 0 2px">${fmtInt(summary.organicoCount)} <span style="font-size:14px;font-weight:600">(${summary.organicoPercent}%)</span></div>
+            <span class="muted" style="font-size:11px">WA: ${summary.organicoByChannel.WhatsApp} • CRM: ${summary.organicoByChannel.CRM} • Pres: ${summary.organicoByChannel.Presencial}</span>
+          </div>
+          <div class="card" style="flex:1;min-width:160px;text-align:center;padding:12px;background:#f0f9ff;border:1px solid #bae6fd">
+            <span style="font-size:11px;font-weight:700;color:#0284c7">📢 ANÚNCIOS</span>
+            <div style="font-size:26px;font-weight:800;color:#0284c7;margin:4px 0 2px">${fmtInt(summary.anunciosCount)} <span style="font-size:14px;font-weight:600">(${summary.anunciosPercent}%)</span></div>
+            <span class="muted" style="font-size:11px">WA: ${summary.anunciosByChannel.WhatsApp} • CRM: ${summary.anunciosByChannel.CRM} • Pres: ${summary.anunciosByChannel.Presencial}</span>
+          </div>
+        </div>
+
+        <div style="margin:16px 0 12px">
+          <span class="muted" style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px">Exportar Relatório</span>
+          <div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap">
+            <button class="btn btn-big" id="tBtnCsv" style="flex:1;min-width:130px">📥 Baixar CSV</button>
+            <button class="btn btn-big" id="tBtnXlsx" style="flex:1;min-width:130px">📊 Baixar Excel (.xlsx)</button>
+            <button class="btn btn-big" id="tBtnXml" style="flex:1;min-width:130px">📑 Baixar XML</button>
+            <button class="btn btn-big" id="tBtnCopy" style="flex:1;min-width:130px">📋 Copiar Texto</button>
+          </div>
+        </div>
+
+        <button class="btn btn-ghost btn-big" id="tPrevBtn" style="margin-top:4px">Ver resumo em texto formatado</button>
+        <pre id="tMsgPrev" style="display:none;white-space:pre-wrap;font-size:13px;background:#f6f7f9;border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px;font-family:inherit"></pre>
+
+        <div style="margin-top:20px">
+          <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h4 style="margin:0">Vendas do Período (${sales.length})</h4>
+            <span class="muted" style="font-size:12px">Clique em Editar para alterar origem ou dados</span>
+          </div>
+          ${sales.length ? compactListHTML(sales, (s) => saleCard(s, `<button class="btn btn-ghost" style="font-size:12px;padding:5px 10px" data-edit-traffic="${s.id}">Editar</button>`), 10) : '<div class="empty">Nenhuma venda encontrada para os filtros selecionados.</div>'}
+        </div>
+      </div>
+    `;
+
+    bindCompactList($('#rBody'));
+
+    $('#tBtnCsv').onclick = () => downloadTrafficCSV(reportData);
+    $('#tBtnXlsx').onclick = () => downloadTrafficExcel(reportData);
+    $('#tBtnXml').onclick = () => downloadTrafficXML(reportData);
+    $('#tBtnCopy').onclick = async () => {
+      await navigator.clipboard.writeText(msg).catch(() => {});
+      toast('Relatório copiado para a área de transferência!');
+    };
+    $('#tPrevBtn').onclick = () => {
+      const p = $('#tMsgPrev');
+      const show = p.style.display === 'none';
+      p.style.display = show ? 'block' : 'none';
+      if (show) p.textContent = msg;
+      $('#tPrevBtn').textContent = show ? 'Ocultar resumo em texto' : 'Ver resumo em texto formatado';
+    };
+
+    $$('#rBody [data-edit-traffic]').forEach((b) => (b.onclick = async () => {
+      const sale = sales.find((x) => String(x.id) === String(b.dataset.editTraffic));
+      if (!sale) return;
+      try {
+        const [{ sellers }, { stores }] = await Promise.all([api('/api/sellers'), api('/api/stores')]);
+        modalEditSale(sale, sellers, stores, loadTraffic);
+      } catch (e) { toast(e.message, 'err'); }
+    }));
+  };
+
   const load = async () => {
+    if (reportMode === 'trafego') {
+      return loadTraffic();
+    }
     const isMonth = reportMode === 'mes';
     const monthVal = $('#rMonth')?.value || mk;
     const date = $('#rDate')?.value || t;
@@ -3963,7 +4241,6 @@ async function viewReport(app) {
     const saleLine = (s) => `• ${fmtV(s.credit)} ${s.product}${s.partners.length ? ' + ' + s.partners.join(', ') : ''}`;
     const sectorTitle = `${sector && sector !== 'all' ? ` (${sectorLabel(sector).toUpperCase()})` : ''}${store ? ` [${store.toUpperCase()}]` : ''}`;
     const title = isMonth ? 'RELATÓRIO MENSAL' : 'RELATÓRIO COMERCIAL';
-    // presencial atende no balcão: sem "Chamadas" (só o online tem contagem de chamadas)
     const showCallsHead = sector !== 'presencial';
     const callsLine = (d) => ((d.sector || 'online') === 'presencial' ? '' : ` - Chamadas ${fmtInt(d.calls)}`);
     const msg =
@@ -4002,6 +4279,7 @@ async function viewReport(app) {
       $('#prevBtn').textContent = show ? 'Ocultar mensagem' : 'Ver mensagem antes de enviar';
     };
   };
+
   $('#rGo').onclick = load;
   $('#rDate').onchange = () => { if (reportMode === 'dia') load(); };
   $('#rMonth').onchange = () => { if (reportMode === 'mes') load(); };

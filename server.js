@@ -172,6 +172,8 @@ const normScale = (v, fallback) => {
   return v;
 };
 const CHANNELS = ['WhatsApp', 'CRM', 'Presencial'];
+const TRAFFIC_SOURCES = ['organico', 'anuncios'];
+const validTraffic = (t) => TRAFFIC_SOURCES.includes(String(t || '').toLowerCase().trim()) ? String(t).toLowerCase().trim() : 'organico';
 
 // gerente: admin da própria loja (não vê outras lojas, não gerencia usuários)
 function requireManager(req, res, next) {
@@ -1170,7 +1172,7 @@ async function salesWithParticipants(rows) {
 }
 
 app.get('/api/sales', requireAuth, ah(async (req, res) => {
-  const { from, to, seller_id, channel, product, q, store_id } = req.query;
+  const { from, to, seller_id, channel, traffic_source, product, q, store_id } = req.query;
   const scope = scopedStoreId(req, store_id);
   if (scope.error) return res.status(403).json({ error: scope.error });
   const conds = [];
@@ -1178,6 +1180,7 @@ app.get('/api/sales', requireAuth, ah(async (req, res) => {
   if (from && isValidDate(from)) { conds.push('s.sale_date >= ?'); params.push(from); }
   if (to && isValidDate(to)) { conds.push('s.sale_date <= ?'); params.push(to); }
   if (channel && CHANNELS.includes(channel)) { conds.push('s.channel = ?'); params.push(channel); }
+  if (traffic_source && TRAFFIC_SOURCES.includes(traffic_source)) { conds.push('s.traffic_source = ?'); params.push(traffic_source); }
   if (product) { conds.push('s.product LIKE ?'); params.push(`%${product}%`); }
   if (q) { conds.push('(s.customer_name LIKE ? OR s.product LIKE ? OR s.color LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
   if (scope.storeId != null) { conds.push('s.store_id = ?'); params.push(scope.storeId); }
@@ -1201,8 +1204,9 @@ app.get('/api/sales', requireAuth, ah(async (req, res) => {
 }));
 
 app.post('/api/sales', requireAuth, requireManager, ah(async (req, res) => {
-  const { customer_name, product, color, channel, sale_date, participant_ids, store_id } = req.body || {};
+  const { customer_name, product, color, channel, traffic_source, sale_date, participant_ids, store_id } = req.body || {};
   const date = sale_date || todaySP();
+  const traffic = validTraffic(traffic_source);
   if (!customer_name?.trim()) return res.status(400).json({ error: 'Nome do cliente é obrigatório.' });
   if (!product?.trim()) return res.status(400).json({ error: 'Produto é obrigatório.' });
   if (!color?.trim()) return res.status(400).json({ error: 'Cor é obrigatória.' });
@@ -1268,8 +1272,8 @@ app.post('/api/sales', requireAuth, requireManager, ah(async (req, res) => {
   catch (e) { return res.status(400).json({ error: e.message }); }
 
   const r = await db.run(
-    'INSERT INTO sales (customer_name, product, color, channel, created_by, sale_date, store_id, is_bonus, bonus_cents) VALUES (?,?,?,?,?,?,?,?,?)',
-    customer_name.trim(), product.trim(), color.trim(), channel, req.user.id, date, store.id,
+    'INSERT INTO sales (customer_name, product, color, channel, traffic_source, created_by, sale_date, store_id, is_bonus, bonus_cents) VALUES (?,?,?,?,?,?,?,?,?,?)',
+    customer_name.trim(), product.trim(), color.trim(), channel, traffic, req.user.id, date, store.id,
     bonus.isBonus ? 1 : 0, bonus.isBonus ? bonus.bonusCents : null
   );
   const saleId = r.lastInsertRowid;
@@ -1284,8 +1288,9 @@ app.put('/api/sales/:id', requireAuth, requireManager, ah(async (req, res) => {
   if (!sale) return res.status(404).json({ error: 'Venda não encontrada.' });
   const scope = scopedStoreId(req, sale.store_id);
   if (scope.error) return res.status(403).json({ error: scope.error });
-  const { customer_name, product, color, channel, sale_date, participant_ids, store_id } = req.body || {};
+  const { customer_name, product, color, channel, traffic_source, sale_date, participant_ids, store_id } = req.body || {};
   const date = sale_date || sale.sale_date;
+  const traffic = validTraffic(traffic_source || sale.traffic_source);
   if (!customer_name?.trim()) return res.status(400).json({ error: 'Nome do cliente é obrigatório.' });
   if (!product?.trim()) return res.status(400).json({ error: 'Produto é obrigatório.' });
   if (!color?.trim()) return res.status(400).json({ error: 'Cor é obrigatória.' });
@@ -1329,8 +1334,8 @@ app.put('/api/sales/:id', requireAuth, requireManager, ah(async (req, res) => {
   catch (e) { return res.status(400).json({ error: e.message }); }
 
   await db.run(
-    'UPDATE sales SET customer_name=?, product=?, color=?, channel=?, sale_date=?, store_id=?, is_bonus=?, bonus_cents=?, updated_at=datetime(\'now\') WHERE id=?',
-    customer_name.trim(), product.trim(), color.trim(), channel, date, store.id,
+    'UPDATE sales SET customer_name=?, product=?, color=?, channel=?, traffic_source=?, sale_date=?, store_id=?, is_bonus=?, bonus_cents=?, updated_at=datetime(\'now\') WHERE id=?',
+    customer_name.trim(), product.trim(), color.trim(), channel, traffic, date, store.id,
     bonus.isBonus ? 1 : 0, bonus.isBonus ? bonus.bonusCents : null, sale.id
   );
   await db.run('DELETE FROM sale_participants WHERE sale_id=?', sale.id);
@@ -1370,8 +1375,8 @@ app.post('/api/sales/:id/cancel', requireAuth, requireManager, ah(async (req, re
   const full = await saleWithParticipants(sale);
   const parts = (full.participants || []).map((p) => ({ seller_id: p.seller_id, seller_name: p.seller_name, credit: Number(p.credit) }));
   await db.run(
-    'INSERT INTO canceled_sales (sale_id, customer_name, product, color, channel, sale_date, participants, reason, note, is_bonus, bonus_cents, canceled_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-    sale.id, sale.customer_name, sale.product, sale.color, sale.channel, sale.sale_date,
+    'INSERT INTO canceled_sales (sale_id, customer_name, product, color, channel, traffic_source, sale_date, participants, reason, note, is_bonus, bonus_cents, canceled_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    sale.id, sale.customer_name, sale.product, sale.color, sale.channel, sale.traffic_source || 'organico', sale.sale_date,
     JSON.stringify(parts), reason, cleanNote, sale.is_bonus ? 1 : 0, sale.bonus_cents || null, req.user.id
   );
   try { await db.run('DELETE FROM commissions WHERE sale_id=?', sale.id); }
@@ -1453,8 +1458,8 @@ app.post('/api/maintenance/archive', requireAuth, requireAdmin, ah(async (req, r
     const parts = (full.participants || []).map((p) => ({ seller_id: p.seller_id, seller_name: p.seller_name, credit: Number(p.credit) }));
     const comms = await db.all('SELECT seller_id, month, amount_cents FROM commissions WHERE sale_id=?', sale.id);
     await db.run(
-      'INSERT INTO archived_sales (sale_id, customer_name, product, color, channel, sale_date, is_bonus, bonus_cents, participants, commissions, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-      sale.id, sale.customer_name, sale.product, sale.color, sale.channel, sale.sale_date,
+      'INSERT INTO archived_sales (sale_id, customer_name, product, color, channel, traffic_source, sale_date, is_bonus, bonus_cents, participants, commissions, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      sale.id, sale.customer_name, sale.product, sale.color, sale.channel, sale.traffic_source || 'organico', sale.sale_date,
       sale.is_bonus ? 1 : 0, sale.bonus_cents || null, JSON.stringify(parts), JSON.stringify(comms.map((c) => ({ ...c, amount_cents: Number(c.amount_cents) }))),
       sale.created_by, sale.created_at
     );
@@ -3401,6 +3406,111 @@ app.get('/api/report/monthly', requireAuth, requireManager, ah(async (req, res) 
   }));
   const storeName2 = scope.storeId != null ? ((await getStore(scope.storeId)) || {}).name || '' : '';
   res.json({ month, from, to, sector: validSector(sector) ? sector : 'all', store: storeName2, summary, ranking, details });
+}));
+
+app.get('/api/report/traffic', requireAuth, requireManager, ah(async (req, res) => {
+  const { from, to, store_id, seller_id, traffic_source, channel } = req.query;
+  const dFrom = from && isValidDate(from) ? from : `${todayISO().slice(0, 7)}-01`;
+  const dTo = to && isValidDate(to) ? to : todayISO();
+
+  const scope = scopedStoreId(req, store_id);
+  if (scope.error) return res.status(403).json({ error: scope.error });
+
+  const conds = ['s.sale_date >= ?', 's.sale_date <= ?'];
+  const params = [dFrom, dTo];
+
+  if (scope.storeId != null) {
+    conds.push('s.store_id = ?');
+    params.push(scope.storeId);
+  }
+  if (traffic_source && TRAFFIC_SOURCES.includes(traffic_source)) {
+    conds.push('s.traffic_source = ?');
+    params.push(traffic_source);
+  }
+  if (channel && CHANNELS.includes(channel)) {
+    conds.push('s.channel = ?');
+    params.push(channel);
+  }
+
+  let joinParticipant = '';
+  if (seller_id) {
+    joinParticipant = 'JOIN sale_participants spf ON spf.sale_id = s.id AND spf.seller_id = ?';
+    params.push(Number(seller_id));
+  }
+
+  const where = 'WHERE ' + conds.join(' AND ');
+  const rows = await db.all(
+    `SELECT s.*, cu.name AS creator_name FROM sales s LEFT JOIN users cu ON cu.id=s.created_by ${joinParticipant} ${where} ORDER BY s.sale_date DESC, s.id DESC LIMIT 2000`,
+    ...params
+  );
+
+  const salesWithParts = await Promise.all(rows.map(saleWithParticipants));
+
+  let totalSales = salesWithParts.length;
+  let totalCredit = 0;
+  let organicoCount = 0;
+  let organicoCredit = 0;
+  let anunciosCount = 0;
+  let anunciosCredit = 0;
+
+  const organicoByChannel = { WhatsApp: 0, CRM: 0, Presencial: 0 };
+  const anunciosByChannel = { WhatsApp: 0, CRM: 0, Presencial: 0 };
+  const byStore = {};
+  const bySeller = {};
+
+  for (const s of salesWithParts) {
+    const saleCredit = (s.participants || []).reduce((acc, p) => acc + Number(p.credit || 0), 0) || 1.0;
+    totalCredit += saleCredit;
+    const isAnuncio = (s.traffic_source || 'organico') === 'anuncios';
+    if (isAnuncio) {
+      anunciosCount++;
+      anunciosCredit += saleCredit;
+      if (anunciosByChannel[s.channel] != null) anunciosByChannel[s.channel]++;
+    } else {
+      organicoCount++;
+      organicoCredit += saleCredit;
+      if (organicoByChannel[s.channel] != null) organicoByChannel[s.channel]++;
+    }
+
+    const stName = s.store_name || 'Sede';
+    if (!byStore[stName]) byStore[stName] = { organico: 0, anuncios: 0, total: 0 };
+    byStore[stName][isAnuncio ? 'anuncios' : 'organico']++;
+    byStore[stName].total++;
+
+    for (const p of (s.participants || [])) {
+      const pName = p.seller_name || `Vendedora #${p.seller_id}`;
+      if (!bySeller[pName]) bySeller[pName] = { seller_id: p.seller_id, name: pName, organicoCredit: 0, anunciosCredit: 0, totalCredit: 0 };
+      if (isAnuncio) bySeller[pName].anunciosCredit += Number(p.credit || 0);
+      else bySeller[pName].organicoCredit += Number(p.credit || 0);
+      bySeller[pName].totalCredit += Number(p.credit || 0);
+    }
+  }
+
+  const organicoPercent = totalSales > 0 ? Number(((organicoCount / totalSales) * 100).toFixed(1)) : 0;
+  const anunciosPercent = totalSales > 0 ? Number(((anunciosCount / totalSales) * 100).toFixed(1)) : 0;
+
+  const storeName = scope.storeId != null ? ((await getStore(scope.storeId)) || {}).name || '' : '';
+
+  res.json({
+    from: dFrom,
+    to: dTo,
+    store: storeName,
+    summary: {
+      totalSales,
+      totalCredit,
+      organicoCount,
+      organicoCredit,
+      organicoPercent,
+      anunciosCount,
+      anunciosCredit,
+      anunciosPercent,
+      organicoByChannel,
+      anunciosByChannel,
+      byStore,
+      bySeller: Object.values(bySeller).sort((a, b) => b.totalCredit - a.totalCredit),
+    },
+    sales: salesWithParts
+  });
 }));
 
 // SPA fallback

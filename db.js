@@ -67,6 +67,7 @@ const SCHEMA = [
     product TEXT NOT NULL,
     color TEXT NOT NULL,
     channel TEXT NOT NULL CHECK (channel IN ('WhatsApp','CRM','Presencial')),
+    traffic_source TEXT NOT NULL DEFAULT 'organico' CHECK (traffic_source IN ('organico','anuncios')),
     created_by INTEGER NOT NULL REFERENCES users(id),
     sale_date TEXT NOT NULL,
     store_id INTEGER,
@@ -244,6 +245,7 @@ const SCHEMA = [
     product TEXT NOT NULL,
     color TEXT NOT NULL,
     channel TEXT NOT NULL,
+    traffic_source TEXT NOT NULL DEFAULT 'organico',
     sale_date TEXT NOT NULL,
     participants TEXT NOT NULL DEFAULT '[]',
     reason TEXT NOT NULL CHECK (reason IN ('desistencia','outros')),
@@ -262,6 +264,7 @@ const SCHEMA = [
     product TEXT NOT NULL,
     color TEXT NOT NULL,
     channel TEXT NOT NULL,
+    traffic_source TEXT NOT NULL DEFAULT 'organico',
     sale_date TEXT NOT NULL,
     is_bonus INTEGER NOT NULL DEFAULT 0,
     bonus_cents INTEGER,
@@ -289,6 +292,7 @@ const SCHEMA = [
     product TEXT NOT NULL,
     color TEXT NOT NULL,
     channel TEXT NOT NULL,
+    traffic_source TEXT NOT NULL DEFAULT 'organico',
     sale_date TEXT NOT NULL,
     participants TEXT NOT NULL DEFAULT '[]',
     reason TEXT NOT NULL DEFAULT 'outros',
@@ -491,8 +495,14 @@ const ready = (async () => {
   // bônus na venda + auditoria de canceladas (ANTES dos rebuilds, que copiam essas colunas)
   try { await run('ALTER TABLE sales ADD COLUMN is_bonus INTEGER NOT NULL DEFAULT 0'); } catch {}
   try { await run('ALTER TABLE sales ADD COLUMN bonus_cents INTEGER'); } catch {}
+  try { await run("ALTER TABLE sales ADD COLUMN traffic_source TEXT NOT NULL DEFAULT 'organico'"); } catch {}
+  try { await run("UPDATE sales SET traffic_source='organico' WHERE traffic_source IS NULL OR traffic_source=''"); } catch {}
   try { await run('ALTER TABLE canceled_sales ADD COLUMN is_bonus INTEGER NOT NULL DEFAULT 0'); } catch {}
   try { await run('ALTER TABLE canceled_sales ADD COLUMN bonus_cents INTEGER'); } catch {}
+  try { await run("ALTER TABLE canceled_sales ADD COLUMN traffic_source TEXT NOT NULL DEFAULT 'organico'"); } catch {}
+  try { await run("UPDATE canceled_sales SET traffic_source='organico' WHERE traffic_source IS NULL OR traffic_source=''"); } catch {}
+  try { await run("ALTER TABLE archived_sales ADD COLUMN traffic_source TEXT NOT NULL DEFAULT 'organico'"); } catch {}
+  try { await run("ALTER TABLE archived_canceled ADD COLUMN traffic_source TEXT NOT NULL DEFAULT 'organico'"); } catch {}
   // vínculo desconto <-> venda cancelada (snapshot p/ histórico; nullable = lançamentos antigos)
   try { await run('ALTER TABLE commission_discounts ADD COLUMN customer_name TEXT'); } catch {}
   try { await run('ALTER TABLE commission_discounts ADD COLUMN product TEXT'); } catch {}
@@ -529,8 +539,8 @@ async function autoArchive() {
       let comms = [];
       try { comms = await all('SELECT seller_id, month, amount_cents FROM commissions WHERE sale_id=?', sale.id); } catch {}
       await run(
-        'INSERT INTO archived_sales (sale_id, customer_name, product, color, channel, sale_date, is_bonus, bonus_cents, participants, commissions, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-        sale.id, sale.customer_name, sale.product, sale.color, sale.channel, sale.sale_date,
+        'INSERT INTO archived_sales (sale_id, customer_name, product, color, channel, traffic_source, sale_date, is_bonus, bonus_cents, participants, commissions, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        sale.id, sale.customer_name, sale.product, sale.color, sale.channel, sale.traffic_source || 'organico', sale.sale_date,
         sale.is_bonus ? 1 : 0, sale.bonus_cents || null,
         JSON.stringify(parts.map((p) => ({ seller_id: p.seller_id, seller_name: p.seller_name, credit: Number(p.credit) }))),
         JSON.stringify(comms.map((c) => ({ seller_id: c.seller_id, month: c.month, amount_cents: Number(c.amount_cents) }))),
@@ -554,8 +564,8 @@ async function autoArchive() {
     const oldCanc = await all('SELECT * FROM canceled_sales WHERE sale_date < ? LIMIT 2000', cutoff);
     for (const x of oldCanc) {
       await run(
-        'INSERT INTO archived_canceled (sale_id, customer_name, product, color, channel, sale_date, participants, reason, note, is_bonus, bonus_cents, canceled_by, canceled_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        x.sale_id, x.customer_name, x.product, x.color, x.channel, x.sale_date, x.participants || '[]',
+        'INSERT INTO archived_canceled (sale_id, customer_name, product, color, channel, traffic_source, sale_date, participants, reason, note, is_bonus, bonus_cents, canceled_by, canceled_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        x.sale_id, x.customer_name, x.product, x.color, x.channel, x.traffic_source || 'organico', x.sale_date, x.participants || '[]',
         x.reason || 'outros', x.note || '', x.is_bonus ? 1 : 0, x.bonus_cents || null, x.canceled_by || null, x.canceled_at || null
       );
       await run('DELETE FROM canceled_sales WHERE id=?', x.id);
