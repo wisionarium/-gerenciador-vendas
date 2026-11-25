@@ -252,6 +252,7 @@ const SCHEMA = [
     note TEXT NOT NULL DEFAULT '',
     is_bonus INTEGER NOT NULL DEFAULT 0,
     bonus_cents INTEGER,
+    store_id INTEGER,
     canceled_by INTEGER REFERENCES users(id),
     canceled_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
@@ -299,6 +300,7 @@ const SCHEMA = [
     note TEXT NOT NULL DEFAULT '',
     is_bonus INTEGER NOT NULL DEFAULT 0,
     bonus_cents INTEGER,
+    store_id INTEGER,
     canceled_by INTEGER,
     canceled_at TEXT,
     archived_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -503,6 +505,8 @@ const ready = (async () => {
   try { await run("UPDATE canceled_sales SET traffic_source='organico' WHERE traffic_source IS NULL OR traffic_source=''"); } catch {}
   try { await run("ALTER TABLE archived_sales ADD COLUMN traffic_source TEXT NOT NULL DEFAULT 'organico'"); } catch {}
   try { await run("ALTER TABLE archived_canceled ADD COLUMN traffic_source TEXT NOT NULL DEFAULT 'organico'"); } catch {}
+  try { await run('ALTER TABLE canceled_sales ADD COLUMN store_id INTEGER'); } catch {}
+  try { await run('ALTER TABLE archived_canceled ADD COLUMN store_id INTEGER'); } catch {}
   // vínculo desconto <-> venda cancelada (snapshot p/ histórico; nullable = lançamentos antigos)
   try { await run('ALTER TABLE commission_discounts ADD COLUMN customer_name TEXT'); } catch {}
   try { await run('ALTER TABLE commission_discounts ADD COLUMN product TEXT'); } catch {}
@@ -564,9 +568,9 @@ async function autoArchive() {
     const oldCanc = await all('SELECT * FROM canceled_sales WHERE sale_date < ? LIMIT 2000', cutoff);
     for (const x of oldCanc) {
       await run(
-        'INSERT INTO archived_canceled (sale_id, customer_name, product, color, channel, traffic_source, sale_date, participants, reason, note, is_bonus, bonus_cents, canceled_by, canceled_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO archived_canceled (sale_id, customer_name, product, color, channel, traffic_source, sale_date, participants, reason, note, is_bonus, bonus_cents, canceled_by, canceled_at, store_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         x.sale_id, x.customer_name, x.product, x.color, x.channel, x.traffic_source || 'organico', x.sale_date, x.participants || '[]',
-        x.reason || 'outros', x.note || '', x.is_bonus ? 1 : 0, x.bonus_cents || null, x.canceled_by || null, x.canceled_at || null
+        x.reason || 'outros', x.note || '', x.is_bonus ? 1 : 0, x.bonus_cents || null, x.canceled_by || null, x.canceled_at || null, x.store_id || null
       );
       await run('DELETE FROM canceled_sales WHERE id=?', x.id);
       nCanceled++;

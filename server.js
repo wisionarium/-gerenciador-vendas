@@ -1386,11 +1386,19 @@ app.post('/api/sales/:id/cancel', requireAuth, requireManager, ah(async (req, re
     return res.status(400).json({ error: 'Escolha o motivo: desistência ou outros.' });
   const cleanNote = String(note || '').trim().slice(0, 140);
   const full = await saleWithParticipants(sale);
-  const parts = (full.participants || []).map((p) => ({ seller_id: p.seller_id, seller_name: p.seller_name, credit: Number(p.credit) }));
+  let comms = [];
+  try { comms = await db.all('SELECT seller_id, amount_cents FROM commissions WHERE sale_id=?', sale.id); } catch {}
+  const commMap = new Map((comms || []).map((c) => [Number(c.seller_id), Number(c.amount_cents)]));
+  const parts = (full.participants || []).map((p) => ({
+    seller_id: p.seller_id,
+    seller_name: p.seller_name,
+    credit: Number(p.credit),
+    amount_cents: commMap.get(Number(p.seller_id)) || null
+  }));
   await db.run(
-    'INSERT INTO canceled_sales (sale_id, customer_name, product, color, channel, traffic_source, sale_date, participants, reason, note, is_bonus, bonus_cents, canceled_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO canceled_sales (sale_id, customer_name, product, color, channel, traffic_source, sale_date, participants, reason, note, is_bonus, bonus_cents, canceled_by, store_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     sale.id, sale.customer_name, sale.product, sale.color, normalizeChannel(sale.channel) || sale.channel, sale.traffic_source || 'organico', sale.sale_date,
-    JSON.stringify(parts), reason, cleanNote, sale.is_bonus ? 1 : 0, sale.bonus_cents || null, req.user.id
+    JSON.stringify(parts), reason, cleanNote, sale.is_bonus ? 1 : 0, sale.bonus_cents || null, req.user.id, sale.store_id || null
   );
   try { await db.run('DELETE FROM commissions WHERE sale_id=?', sale.id); }
   catch (e) { if (!/no such table/i.test(String(e.message))) throw e; }
@@ -1412,14 +1420,16 @@ app.get('/api/sales/canceled', requireAuth, requireAdmin, ah(async (req, res) =>
     return { ...r, channel: normalizeChannel(r.channel) || r.channel, participants };
   };
   const live = (await db.all(
-    `SELECT c.*, u.name AS canceled_by_name FROM canceled_sales c
-     LEFT JOIN users u ON u.id=c.canceled_by WHERE 1=1${where} ORDER BY c.id DESC LIMIT 500`, ...params
+    `SELECT c.*, u.name AS canceled_by_name, s.name AS store_name, s.is_main FROM canceled_sales c
+     LEFT JOIN users u ON u.id=c.canceled_by
+     LEFT JOIN stores s ON s.id=c.store_id WHERE 1=1${where} ORDER BY c.id DESC LIMIT 500`, ...params
   )).map((r) => ({ ...parse(r), archived: 0, key: 'l' + r.id }));
   let arch = [];
   try {
     arch = (await db.all(
-      `SELECT c.*, u.name AS canceled_by_name FROM archived_canceled c
-       LEFT JOIN users u ON u.id=c.canceled_by WHERE 1=1${where} ORDER BY c.id DESC LIMIT 500`, ...params
+      `SELECT c.*, u.name AS canceled_by_name, s.name AS store_name, s.is_main FROM archived_canceled c
+       LEFT JOIN users u ON u.id=c.canceled_by
+       LEFT JOIN stores s ON s.id=c.store_id WHERE 1=1${where} ORDER BY c.id DESC LIMIT 500`, ...params
     )).map((r) => ({ ...parse(r), archived: 1, key: 'a' + r.id }));
   } catch { arch = []; }
   const canceled = [...live, ...arch]
@@ -1494,9 +1504,9 @@ app.post('/api/maintenance/archive', requireAuth, requireAdmin, ah(async (req, r
   const oldCanc = await db.all('SELECT * FROM canceled_sales WHERE sale_date < ? LIMIT ?', cutoff, BATCH);
   for (const x of oldCanc) {
     await db.run(
-      'INSERT INTO archived_canceled (sale_id, customer_name, product, color, channel, sale_date, participants, reason, note, is_bonus, bonus_cents, canceled_by, canceled_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO archived_canceled (sale_id, customer_name, product, color, channel, sale_date, participants, reason, note, is_bonus, bonus_cents, canceled_by, canceled_at, store_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       x.sale_id, x.customer_name, x.product, x.color, normalizeChannel(x.channel) || x.channel, x.sale_date, x.participants || '[]',
-      x.reason || 'outros', x.note || '', x.is_bonus ? 1 : 0, x.bonus_cents || null, x.canceled_by || null, x.canceled_at || null
+      x.reason || 'outros', x.note || '', x.is_bonus ? 1 : 0, x.bonus_cents || null, x.canceled_by || null, x.canceled_at || null, x.store_id || null
     );
     await db.run('DELETE FROM canceled_sales WHERE id=?', x.id);
     nCanceled++;
@@ -1753,6 +1763,8 @@ app.post('/api/commissions/discounts', requireAuth, requireAdmin, ah(async (req,
   // vínculo opcional com venda cancelada: preenche cliente/produto/datas e sugere qtd
   let snap = { customer_name: String(customer_name || '').trim().slice(0, 120) || null, product: String(product || '').trim().slice(0, 120) || null, sale_date: null, canceled_at: null, canceled_sale_id: null };
   let refMonth = month_ref || '';
+  let cancStore = null;
+  let cancPart = null;
   if (canceled_sale_id != null && canceled_sale_id !== '') {
     const canc = await db.get('SELECT * FROM canceled_sales WHERE id=?', Number(canceled_sale_id));
     if (!canc) return res.status(400).json({ error: 'Venda cancelada não encontrada.' });
@@ -1760,6 +1772,10 @@ app.post('/api/commissions/discounts', requireAuth, requireAdmin, ah(async (req,
     try { parts = JSON.parse(canc.participants || '[]'); } catch { parts = []; }
     const mine = parts.find((p) => Number(p.seller_id) === Number(seller.id));
     if (!mine) return res.status(400).json({ error: 'Vendedora não participou dessa venda.' });
+    cancPart = mine;
+    if (canc.store_id != null) {
+      try { cancStore = await getStore(canc.store_id); } catch {}
+    }
     snap = { customer_name: canc.customer_name, product: canc.product, sale_date: canc.sale_date, canceled_at: canc.canceled_at, canceled_sale_id: canc.id };
     if (!refMonth) refMonth = String(canc.sale_date || '').slice(0, 7);
     if ((qty == null || qty === '') && mine) {
@@ -1769,8 +1785,10 @@ app.post('/api/commissions/discounts', requireAuth, requireAdmin, ah(async (req,
         if (amount_cents != null && amount_cents !== '') {
           cents2 = Math.round(Number(amount_cents));
           if (!Number.isFinite(cents2) || cents2 <= 0 || cents2 > 10000000) return res.status(400).json({ error: 'Valor inválido.' });
+        } else if (mine.amount_cents != null && Number(mine.amount_cents) > 0) {
+          cents2 = Number(mine.amount_cents);
         } else {
-          cents2 = discountCentsFromQty(pq2.qty, discountBaseFor(seller, seller.is_main != null ? { is_main: seller.is_main } : null));
+          cents2 = discountCentsFromQty(pq2.qty, discountBaseFor(seller, cancStore || (seller.is_main != null ? { is_main: seller.is_main } : null)));
         }
         const r2 = await db.run('INSERT INTO commission_discounts (seller_id, month_disc, month_ref, qty, amount_cents, note, customer_name, product, sale_date, canceled_at, canceled_sale_id, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
           seller.id, month_disc, refMonth || '', pq2.qty, cents2, String(note || '').slice(0, 140), snap.customer_name, snap.product, snap.sale_date, snap.canceled_at, snap.canceled_sale_id, req.user.id);
@@ -1784,8 +1802,10 @@ app.post('/api/commissions/discounts', requireAuth, requireAdmin, ah(async (req,
   if (amount_cents != null && amount_cents !== '') {
     cents = Math.round(Number(amount_cents));
     if (!Number.isFinite(cents) || cents <= 0 || cents > 10000000) return res.status(400).json({ error: 'Valor inválido.' });
+  } else if (cancPart && cancPart.amount_cents != null && Number(cancPart.amount_cents) > 0 && Math.abs(pq.qty - Number(cancPart.credit)) < 1e-6) {
+    cents = Number(cancPart.amount_cents);
   } else {
-    cents = discountCentsFromQty(pq.qty, discountBaseFor(seller, seller.is_main != null ? { is_main: seller.is_main } : null));
+    cents = discountCentsFromQty(pq.qty, discountBaseFor(seller, cancStore || (seller.is_main != null ? { is_main: seller.is_main } : null)));
   }
   const r = await db.run('INSERT INTO commission_discounts (seller_id, month_disc, month_ref, qty, amount_cents, note, customer_name, product, sale_date, canceled_at, canceled_sale_id, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
     seller.id, month_disc, refMonth || '', pq.qty, cents, String(note || '').slice(0, 140), snap.customer_name, snap.product, snap.sale_date, snap.canceled_at, snap.canceled_sale_id, req.user.id);
@@ -1807,7 +1827,14 @@ app.put('/api/commissions/discounts/:id', requireAuth, requireAdmin, ah(async (r
     cents = Math.round(Number(req.body.amount_cents));
     if (!Number.isFinite(cents) || cents <= 0 || cents > 10000000) return res.status(400).json({ error: 'Valor inválido.' });
   } else if (req.body?.qty != null) {
-    cents = discountCentsFromQty(pq.qty, discountBaseFor(seller, seller.is_main != null ? { is_main: seller.is_main } : null));
+    let storeRow = null;
+    if (cur.canceled_sale_id) {
+      try {
+        const canc = await db.get('SELECT store_id FROM canceled_sales WHERE id=?', cur.canceled_sale_id);
+        if (canc?.store_id) storeRow = await getStore(canc.store_id);
+      } catch {}
+    }
+    cents = discountCentsFromQty(pq.qty, discountBaseFor(seller, storeRow || (seller.is_main != null ? { is_main: seller.is_main } : null)));
   } else {
     cents = Number(cur.amount_cents);
   }
