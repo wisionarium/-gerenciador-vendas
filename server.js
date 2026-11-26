@@ -779,6 +779,7 @@ app.delete('/api/users/:id', requireAuth, requireAdmin, ah(async (req, res) => {
     punches: await count('SELECT COUNT(*) AS c FROM punches WHERE seller_id=?', target.id),
     calls: await count('SELECT COUNT(*) AS c FROM call_records WHERE seller_id=?', target.id),
     commissions: await count('SELECT COUNT(*) AS c FROM commissions WHERE seller_id=?', target.id),
+    discounts: await count('SELECT COUNT(*) AS c FROM commission_discounts WHERE seller_id=?', target.id),
     payouts: await count('SELECT COUNT(*) AS c FROM payouts WHERE seller_id=?', target.id),
   };
   const total = Object.values(usage).reduce((a, b) => a + b, 0);
@@ -790,6 +791,7 @@ app.delete('/api/users/:id', requireAuth, requireAdmin, ah(async (req, res) => {
     if (usage.punches) parts.push(`${usage.punches} dia(s) de ponto`);
     if (usage.calls) parts.push(`${usage.calls} registro(s) de chamadas`);
     if (usage.commissions) parts.push(`${usage.commissions} comissão(ões)`);
+    if (usage.discounts) parts.push(`${usage.discounts} desconto(s) de comissão`);
     if (usage.payouts) parts.push(`${usage.payouts} pagamento(s)`);
     return res.status(409).json({
       error: `Esta pessoa tem histórico (${parts.join(', ')}). Desative para manter o histórico, ou confirme a exclusão definitiva.`,
@@ -802,6 +804,7 @@ app.delete('/api/users/:id', requireAuth, requireAdmin, ah(async (req, res) => {
     try { await db.run('UPDATE canceled_sales SET canceled_by=? WHERE canceled_by=?', req.user.id, target.id); } catch {}
     try { await db.run('UPDATE extra_payouts SET created_by=? WHERE created_by=?', req.user.id, target.id); } catch {}
     try { await db.run('UPDATE payouts SET created_by=? WHERE created_by=?', req.user.id, target.id); } catch {}
+    try { await db.run('UPDATE commission_discounts SET created_by=? WHERE created_by=?', req.user.id, target.id); } catch {}
     for (const sql of [
       'DELETE FROM push_subscriptions WHERE user_id=?',
       'DELETE FROM work_schedules WHERE user_id=?',
@@ -809,6 +812,7 @@ app.delete('/api/users/:id', requireAuth, requireAdmin, ah(async (req, res) => {
       'DELETE FROM seller_goals WHERE seller_id=?',
       'DELETE FROM call_records WHERE seller_id=?',
       'DELETE FROM commissions WHERE seller_id=?',
+      'DELETE FROM commission_discounts WHERE seller_id=?',
       'DELETE FROM extra_payouts WHERE seller_id=?',
       'DELETE FROM payouts WHERE seller_id=?',
       'DELETE FROM punches WHERE seller_id=?',

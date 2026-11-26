@@ -4646,6 +4646,11 @@ async function modalUser(u, reload) {
     </form>
   </div></div>`;
   $('#cancel').onclick = closeModal;
+  const delBtn = $('#delUser');
+  if (delBtn) delBtn.onclick = () => {
+    closeModal();
+    askDeleteUser(u, reload);
+  };
   const eyeBtn = $('#uPassEye');
   if (eyeBtn) eyeBtn.onclick = () => {
     const inp = $('#uPass');
