@@ -4555,31 +4555,82 @@ async function loadPhrases() {
   render();
 }
 
-// Excluir pessoa: 1º aviso Excluir x Desativar; com histórico o servidor
-// retorna 409 e o 2º aviso oferece excluir mesmo assim ou desativar.
-async function askDeleteUser(person, reload) {
+// Excluir pessoa: confirmação via modal visual (evita bloqueio de popups e confirm do navegador)
+// e oferece opções claras caso haja histórico atrelado à pessoa.
+function modalDeleteUser(person, reload) {
   if (!person) return;
-  const label = `${person.name || 'esta pessoa'}`;
-  if (!confirm(`Excluir ${label} DEFINITIVAMENTE?\n\nOK = Excluir\nCancelar = voltar (prefira Desativar para manter o histórico)`)) return;
-  try {
-    await api(`/api/users/${person.id}`, { method: 'DELETE' });
-    toast('Excluída com sucesso!'); if (reload) reload();
-  } catch (e) {
-    const msg = e.message || 'Erro ao excluir.';
-    if (/histórico/i.test(msg)) {
-      if (confirm(`${msg}\n\nOK = EXCLUIR MESMO ASSIM (apaga ponto/comissões/vínculos)\nCancelar = DESATIVAR (mantém histórico)`)) {
-        try {
-          await api(`/api/users/${person.id}?force=1`, { method: 'DELETE' });
-          toast('Excluída definitivamente!'); if (reload) reload();
-        } catch (e2) { toast(e2.message, 'err'); }
+  const label = person.name || 'esta pessoa';
+  $('#modalRoot').innerHTML = `
+  <div class="modal-bg anim-up" id="mbg"><div class="modal">
+    <h3 style="margin:0;color:var(--danger,#c00)">🗑️ Excluir pessoa</h3>
+    <p style="font-size:14px;margin:12px 0">Tem certeza que deseja excluir <b>${esc(label)}</b> em definitivo?</p>
+    <p class="muted" style="font-size:12px;margin:0 0 16px">Se houver histórico de vendas, pontos ou comissões, o sistema informará os detalhes antes de apagar.</p>
+    <button class="btn btn-primary btn-big" id="btnConfirmDel" style="background:var(--danger,#c00);border-color:var(--danger,#c00);color:#fff">Sim, excluir</button>
+    <div style="height:8px"></div>
+    <button class="btn btn-ghost btn-big" id="btnCancelDel">Cancelar</button>
+  </div></div>`;
+  $('#btnCancelDel').onclick = closeModal;
+  $('#mbg').onclick = (e) => { if (e.target.id === 'mbg') closeModal(); };
+
+  $('#btnConfirmDel').onclick = async () => {
+    $('#btnConfirmDel').disabled = true;
+    $('#btnConfirmDel').textContent = 'Excluindo…';
+    try {
+      await api(`/api/users/${person.id}`, { method: 'DELETE' });
+      closeModal();
+      toast('Pessoa excluída com sucesso!');
+      if (reload) reload();
+    } catch (e) {
+      const msg = e.message || 'Erro ao excluir.';
+      if (/histórico/i.test(msg)) {
+        $('#modalRoot').innerHTML = `
+        <div class="modal-bg anim-up" id="mbg"><div class="modal">
+          <h3 style="margin:0;color:var(--danger,#c00)">⚠️ Histórico encontrado</h3>
+          <p style="font-size:13px;margin:12px 0;line-height:1.4">${esc(msg)}</p>
+          <p class="muted" style="font-size:12px;margin:0 0 16px">
+            <b>Excluir mesmo assim:</b> apaga do banco os pontos, metas, participações e comissões da pessoa.<br>
+            <b>Apenas desativar:</b> impede o acesso ao app, mas preserva todo o histórico intacto.
+          </p>
+          <button class="btn btn-primary btn-big" id="btnForceDel" style="background:var(--danger,#c00);border-color:var(--danger,#c00);color:#fff">🗑️ Excluir mesmo assim (apagar do banco)</button>
+          <div style="height:8px"></div>
+          <button class="btn btn-big" id="btnDeact" style="border-radius:10px;background:#fff;border:1px solid #ccc">⏸️ Apenas desativar (manter histórico)</button>
+          <div style="height:8px"></div>
+          <button class="btn btn-ghost btn-big" id="btnCancelDel2">Voltar / Cancelar</button>
+        </div></div>`;
+        $('#btnCancelDel2').onclick = closeModal;
+        $('#mbg').onclick = (ev) => { if (ev.target.id === 'mbg') closeModal(); };
+        $('#btnForceDel').onclick = async () => {
+          $('#btnForceDel').disabled = true;
+          $('#btnForceDel').textContent = 'Excluindo…';
+          try {
+            await api(`/api/users/${person.id}?force=1`, { method: 'DELETE' });
+            closeModal();
+            toast('Excluída definitivamente do banco de dados!');
+            if (reload) reload();
+          } catch (e2) {
+            closeModal();
+            toast(e2.message || 'Erro ao excluir.', 'err');
+          }
+        };
+        $('#btnDeact').onclick = async () => {
+          $('#btnDeact').disabled = true;
+          $('#btnDeact').textContent = 'Desativando…';
+          try {
+            await api(`/api/users/${person.id}/status`, { method: 'PATCH', body: JSON.stringify({ active: false }) });
+            closeModal();
+            toast('Desativada com sucesso (histórico mantido).');
+            if (reload) reload();
+          } catch (e3) {
+            closeModal();
+            toast(e3.message || 'Erro ao desativar.', 'err');
+          }
+        };
       } else {
-        try {
-          await api(`/api/users/${person.id}/status`, { method: 'PATCH', body: JSON.stringify({ active: false }) });
-          toast('Desativada (histórico mantido).'); if (reload) reload();
-        } catch (e3) { toast(e3.message, 'err'); }
+        closeModal();
+        toast(msg, 'err');
       }
-    } else toast(msg, 'err');
-  }
+    }
+  };
 }
 
 async function modalUser(u, reload) {
@@ -4648,8 +4699,7 @@ async function modalUser(u, reload) {
   $('#cancel').onclick = closeModal;
   const delBtn = $('#delUser');
   if (delBtn) delBtn.onclick = () => {
-    closeModal();
-    askDeleteUser(u, reload);
+    modalDeleteUser(u, reload);
   };
   const eyeBtn = $('#uPassEye');
   if (eyeBtn) eyeBtn.onclick = () => {

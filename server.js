@@ -798,30 +798,34 @@ app.delete('/api/users/:id', requireAuth, requireAdmin, ah(async (req, res) => {
       usage, total,
     });
   }
-  if (total > 0) {
-    // limpa vínculos da pessoa; vendas criadas por ela passam para quem excluiu
-    try { await db.run('UPDATE sales SET created_by=? WHERE created_by=?', req.user.id, target.id); } catch {}
-    try { await db.run('UPDATE canceled_sales SET canceled_by=? WHERE canceled_by=?', req.user.id, target.id); } catch {}
-    try { await db.run('UPDATE extra_payouts SET created_by=? WHERE created_by=?', req.user.id, target.id); } catch {}
-    try { await db.run('UPDATE payouts SET created_by=? WHERE created_by=?', req.user.id, target.id); } catch {}
-    try { await db.run('UPDATE commission_discounts SET created_by=? WHERE created_by=?', req.user.id, target.id); } catch {}
-    for (const sql of [
-      'DELETE FROM push_subscriptions WHERE user_id=?',
-      'DELETE FROM work_schedules WHERE user_id=?',
-      'DELETE FROM seller_settings WHERE seller_id=?',
-      'DELETE FROM seller_goals WHERE seller_id=?',
-      'DELETE FROM call_records WHERE seller_id=?',
-      'DELETE FROM commissions WHERE seller_id=?',
-      'DELETE FROM commission_discounts WHERE seller_id=?',
-      'DELETE FROM extra_payouts WHERE seller_id=?',
-      'DELETE FROM payouts WHERE seller_id=?',
-      'DELETE FROM punches WHERE seller_id=?',
-      'DELETE FROM sale_participants WHERE seller_id=?',
-      'DELETE FROM notification_log WHERE user_id=?',
-      'DELETE FROM daily_phrases WHERE seller_id=?',
-    ]) { try { await db.run(sql, target.id); } catch {} }
-    // sorteios travados de outros dias referenciam a pessoa: remove só os dela
-    try { await db.run('DELETE FROM daily_draws WHERE seller_id=?', target.id); } catch {}
+  // Limpeza completa: transfere autoria de vendas/pagamentos para quem está excluindo (admin)
+  // para preservar o faturamento do time e evitar quebra de foreign key
+  try { await db.run('UPDATE sales SET created_by=? WHERE created_by=?', req.user.id, target.id); } catch {}
+  try { await db.run('UPDATE canceled_sales SET canceled_by=? WHERE canceled_by=?', req.user.id, target.id); } catch {}
+  try { await db.run('UPDATE extra_payouts SET created_by=? WHERE created_by=?', req.user.id, target.id); } catch {}
+  try { await db.run('UPDATE payouts SET created_by=? WHERE created_by=?', req.user.id, target.id); } catch {}
+  try { await db.run('UPDATE commission_discounts SET created_by=? WHERE created_by=?', req.user.id, target.id); } catch {}
+  try { await db.run('UPDATE swap_weeks SET created_by=? WHERE created_by=?', req.user.id, target.id); } catch {}
+
+  // Remove todos os registros e vínculos da pessoa em todas as tabelas
+  for (const sql of [
+    'DELETE FROM push_subscriptions WHERE user_id=?',
+    'DELETE FROM work_schedules WHERE user_id=?',
+    'DELETE FROM seller_settings WHERE seller_id=?',
+    'DELETE FROM seller_goals WHERE seller_id=?',
+    'DELETE FROM call_records WHERE seller_id=?',
+    'DELETE FROM commissions WHERE seller_id=?',
+    'DELETE FROM commission_discounts WHERE seller_id=?',
+    'DELETE FROM extra_payouts WHERE seller_id=?',
+    'DELETE FROM payouts WHERE seller_id=?',
+    'DELETE FROM punches WHERE seller_id=?',
+    'DELETE FROM sale_participants WHERE seller_id=?',
+    'DELETE FROM notification_log WHERE user_id=?',
+    'DELETE FROM daily_phrases WHERE seller_id=?',
+    'DELETE FROM daily_draws WHERE seller_id=?',
+    'DELETE FROM swap_weeks WHERE person_id=?',
+  ]) {
+    try { await db.run(sql, target.id); } catch {}
   }
   await db.run('DELETE FROM users WHERE id=?', target.id);
   res.json({ ok: true, removed: { id: target.id, name: target.name }, usage, total });
