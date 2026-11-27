@@ -98,8 +98,15 @@ function matchTeam(u, q, f) {
 }
 const sectorLabel = (s) => (s === 'presencial' ? 'Presencial' : 'Online');
 const sectorTag = (s) => `<span class="chip ${(s || 'online') === 'presencial' ? 'lime' : 'wa'}" style="font-size:10px;padding:1px 8px">${sectorLabel(s || 'online')}</span>`;
-// WhatsApp/CRM legados são exibidos como Online
-const normalizeChannel = (ch) => (String(ch || '').trim().toLowerCase() === 'presencial' ? 'Presencial' : 'Online');
+// Normalização de canal para exibição e gravação
+const normalizeChannel = (ch) => {
+  const c = String(ch || '').trim().toLowerCase();
+  if (c === 'crm') return 'CRM';
+  if (c === 'whatsapp') return 'WhatsApp';
+  if (c === 'presencial') return 'Presencial';
+  if (c === 'online') return 'Online';
+  return ch || 'Online';
+};
 // prévia da comissão (espelha a regra do backend): base por loja+setor ou bônus; metade se dividida
 // storeRef: boolean is_main | objeto loja {is_main} | nome (legado: 'Sede'=matriz)
 function previewCommission(sellers, pids, bonusCents, storeRef) {
@@ -383,7 +390,12 @@ function bindPeriodPills(cb) {
   });
 }
 
-const chanChip = (ch) => normalizeChannel(ch) === 'Presencial' ? 'lime' : 'wa';
+const chanChip = (ch) => {
+  const c = String(ch || '').trim().toLowerCase();
+  if (c === 'presencial') return 'lime';
+  if (c === 'crm') return 'crm';
+  return 'wa';
+};
 const trafficTag = (t) => t === 'anuncios'
   ? `<span class="chip" style="background:#e0f2fe;color:#0284c7;font-weight:600;font-size:11px;padding:2px 7px" title="Origem: Anúncios">📢 Anúncios</span>`
   : `<span class="chip" style="background:#f0fdf4;color:#16a34a;font-weight:600;font-size:11px;padding:2px 7px" title="Origem: Orgânico">🌱 Orgânico</span>`;
@@ -1466,7 +1478,7 @@ function modalSale(sellers, stores) {
       <label>Loja *</label>
       <select id="sStore">${saleStores.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
       <label>Canal da venda *</label>
-      <select id="sChannel"><option>Online</option><option>Presencial</option></select>
+      <select id="sChannel"><option value="WhatsApp">WhatsApp</option><option value="CRM">CRM</option><option value="Presencial">Presencial</option><option value="Online">Online</option></select>
       <label>Origem do Tráfego *</label>
       <select id="sTraffic">
         <option value="organico">🌱 Orgânico</option>
@@ -1631,7 +1643,12 @@ function modalEditSale(sale, sellers, stores, onSaved) {
       <label>Loja *</label>
       <select id="eStore">${editStores.map((s) => `<option value="${s.id}" ${Number(sale.store_id) === Number(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       <label>Canal da venda *</label>
-      <select id="eChannel"><option ${normalizeChannel(sale.channel) === 'Online' ? 'selected' : ''}>Online</option><option ${normalizeChannel(sale.channel) === 'Presencial' ? 'selected' : ''}>Presencial</option></select>
+      <select id="eChannel">
+        <option value="WhatsApp" ${normalizeChannel(sale.channel) === 'WhatsApp' ? 'selected' : ''}>WhatsApp</option>
+        <option value="CRM" ${normalizeChannel(sale.channel) === 'CRM' ? 'selected' : ''}>CRM</option>
+        <option value="Presencial" ${normalizeChannel(sale.channel) === 'Presencial' ? 'selected' : ''}>Presencial</option>
+        <option value="Online" ${normalizeChannel(sale.channel) === 'Online' ? 'selected' : ''}>Online</option>
+      </select>
       <label>Origem do Tráfego *</label>
       <select id="eTraffic">
         <option value="organico" ${sale.traffic_source === 'anuncios' ? '' : 'selected'}>🌱 Orgânico</option>
@@ -1960,7 +1977,7 @@ async function viewAllSales(app) {
       <div class="row" style="margin-top:10px;flex-wrap:wrap;align-items:center;gap:8px">
         <select id="fSellerSales" style="flex:1;min-width:140px"><option value="">Todas as vendedoras</option></select>
         ${isManager ? '' : `<select id="fStoreSales" style="flex:1;min-width:140px"><option value="">Todas as lojas</option>${stores.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>`}
-        <select id="ch" style="flex:1;min-width:130px"><option value="">Todos os canais</option><option>Online</option><option>Presencial</option></select>
+        <select id="ch" style="flex:1;min-width:130px"><option value="">Todos os canais</option><option value="WhatsApp">WhatsApp</option><option value="CRM">CRM</option><option value="Online">Online</option><option value="Presencial">Presencial</option></select>
         <select id="fTrafficSales" style="flex:1;min-width:130px"><option value="">Todo tráfego</option><option value="organico">🌱 Orgânico</option><option value="anuncios">📢 Anúncios</option></select>
         <button class="btn btn-primary" id="go">Filtrar</button>
       </div>
@@ -4097,7 +4114,7 @@ async function viewReport(app) {
         <div style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">De:</span><input type="date" id="rtFrom" value="${mk}-01" style="width:100%"></div>
         <div style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Até:</span><input type="date" id="rtTo" value="${t}" style="width:100%"></div>
         <div style="flex:1;min-width:140px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Origem:</span><select id="rtSource" style="width:100%"><option value="">Todas (Orgânico + Anúncios)</option><option value="organico">🌱 Orgânico</option><option value="anuncios">📢 Anúncios</option></select></div>
-        <div style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Canal:</span><select id="rtChannel" style="width:100%"><option value="">Todos os canais</option><option value="Online">Online</option><option value="Presencial">Presencial</option></select></div>
+        <div style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Canal:</span><select id="rtChannel" style="width:100%"><option value="">Todos os canais</option><option value="WhatsApp">WhatsApp</option><option value="CRM">CRM</option><option value="Online">Online</option><option value="Presencial">Presencial</option></select></div>
       </div>
 
       ${isManager ? '' : `<div id="repStoreWrap" style="flex:1;min-width:130px"><span class="muted" style="font-size:12px;display:block;margin:0 0 4px 2px">Empresa:</span><select id="rStore" style="width:100%"><option value="">Todas</option>${stores.map((s) => `<option value="${s.id}" ${String(reportStore) === String(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>`}
@@ -4284,7 +4301,7 @@ async function viewReport(app) {
               <span><b>${esc(d.name)}</b> ${sectorTag(d.sector)}${d.active ? '' : ' <span class="muted" style="font-size:12px">(inativa)</span>'}</span>
               <span class="muted" style="font-size:13px">${fmtV(d.credit)} vendas${(d.sector || 'online') === 'presencial' ? '' : ` • ${fmtInt(d.calls)} chamadas`}</span>
             </div>
-            ${d.sales.length ? `<div style="margin-top:4px;font-size:13px">${d.sales.map((s) => { const ch = normalizeChannel(s.channel); return `<div>• ${fmtV(s.credit)} ${esc(s.product)}${s.partners.length ? ' + ' + esc(s.partners.join(', ')) : ''} <b class="${ch === 'Presencial' ? 'ch-pres' : 'ch-online'}">${esc(ch)}</b>${s.store_name && s.store_name !== (d.store_name || 'Sede') ? ` ${storeTag(s.store_name)}` : ''}</div>`; }).join('')}</div>` : `<div class="muted" style="font-size:13px;margin-top:4px">${isMonth ? 'Sem vendas neste mês.' : 'Sem vendas neste dia.'}</div>`}
+            ${d.sales.length ? `<div style="margin-top:4px;font-size:13px">${d.sales.map((s) => { const ch = normalizeChannel(s.channel); const chCls = ch === 'Presencial' ? 'ch-pres' : ch === 'CRM' ? 'ch-crm' : 'ch-wa'; return `<div>• ${fmtV(s.credit)} ${esc(s.product)}${s.partners.length ? ' + ' + esc(s.partners.join(', ')) : ''} <b class="${chCls}">${esc(ch)}</b>${s.store_name && s.store_name !== (d.store_name || 'Sede') ? ` ${storeTag(s.store_name)}` : ''}</div>`; }).join('')}</div>` : `<div class="muted" style="font-size:13px;margin-top:4px">${isMonth ? 'Sem vendas neste mês.' : 'Sem vendas neste dia.'}</div>`}
           </div>`, 5)}
         <label style="margin-top:14px">Número de destino (opcional, com DDI+DDD)</label>
         <input id="waPhone" inputmode="tel" placeholder="Ex: 5511999999999" value="${esc(localStorage.getItem('ec_wa_phone') || '')}">

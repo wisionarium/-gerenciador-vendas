@@ -171,13 +171,13 @@ const normScale = (v, fallback) => {
   if (v == null || v === '') return 'off';
   return v;
 };
-// WhatsApp e CRM foram unificados no canal Online. Os nomes antigos continuam
-// aceitos na entrada para não quebrar PWA/clientes em cache, mas são gravados
-// e devolvidos sempre como Online.
+const CHANNELS = ['WhatsApp', 'CRM', 'Online', 'Presencial'];
 const normalizeChannel = (v) => {
   const key = String(v || '').trim().toLowerCase();
-  if (key === 'online' || key === 'whatsapp' || key === 'crm') return 'Online';
+  if (key === 'crm') return 'CRM';
+  if (key === 'whatsapp') return 'WhatsApp';
   if (key === 'presencial') return 'Presencial';
+  if (key === 'online') return 'Online';
   return null;
 };
 const onlineChannelSql = "s.channel IN ('Online','WhatsApp','CRM')";
@@ -1198,7 +1198,7 @@ app.get('/api/sales', requireAuth, ah(async (req, res) => {
   if (to && isValidDate(to)) { conds.push('s.sale_date <= ?'); params.push(to); }
   const channelFilter = normalizeChannel(channel);
   if (channelFilter === 'Online') conds.push(onlineChannelSql);
-  else if (channelFilter === 'Presencial') { conds.push('s.channel = ?'); params.push(channelFilter); }
+  else if (channelFilter) { conds.push('s.channel = ?'); params.push(channelFilter); }
   if (traffic_source && TRAFFIC_SOURCES.includes(traffic_source)) { conds.push('s.traffic_source = ?'); params.push(traffic_source); }
   if (product) { conds.push('s.product LIKE ?'); params.push(`%${product}%`); }
   if (q) { conds.push('(s.customer_name LIKE ? OR s.product LIKE ? OR s.color LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
@@ -1230,7 +1230,7 @@ app.post('/api/sales', requireAuth, requireManager, ah(async (req, res) => {
   if (!customer_name?.trim()) return res.status(400).json({ error: 'Nome do cliente é obrigatório.' });
   if (!product?.trim()) return res.status(400).json({ error: 'Produto é obrigatório.' });
   if (!color?.trim()) return res.status(400).json({ error: 'Cor é obrigatória.' });
-  if (!channel) return res.status(400).json({ error: 'Canal deve ser Online ou Presencial.' });
+  if (!channel) return res.status(400).json({ error: 'Canal deve ser WhatsApp, CRM, Presencial ou Online.' });
   if (!isValidDate(date)) return res.status(400).json({ error: 'Data inválida.' });
   const pids = [...new Set((participant_ids || []).map(Number).filter(Boolean))];
   if (pids.length < 1) return res.status(400).json({ error: 'Selecione ao menos 1 participante.' });
@@ -1315,7 +1315,7 @@ app.put('/api/sales/:id', requireAuth, requireManager, ah(async (req, res) => {
   if (!customer_name?.trim()) return res.status(400).json({ error: 'Nome do cliente é obrigatório.' });
   if (!product?.trim()) return res.status(400).json({ error: 'Produto é obrigatório.' });
   if (!color?.trim()) return res.status(400).json({ error: 'Cor é obrigatória.' });
-  if (!channel) return res.status(400).json({ error: 'Canal deve ser Online ou Presencial.' });
+  if (!channel) return res.status(400).json({ error: 'Canal deve ser WhatsApp, CRM, Presencial ou Online.' });
   if (!isValidDate(date)) return res.status(400).json({ error: 'Data inválida.' });
   const pids = [...new Set((participant_ids || []).map(Number).filter(Boolean))];
   if (pids.length < 1) return res.status(400).json({ error: 'Selecione ao menos 1 participante.' });
@@ -3495,9 +3495,10 @@ app.get('/api/report/traffic', requireAuth, requireManager, ah(async (req, res) 
     conds.push('s.traffic_source = ?');
     params.push(traffic_source);
   }
-  if (channel && CHANNELS.includes(channel)) {
-    conds.push('s.channel = ?');
-    params.push(channel);
+  if (channel) {
+    const ch = normalizeChannel(channel);
+    if (ch === 'Online') conds.push(onlineChannelSql);
+    else if (ch) { conds.push('s.channel = ?'); params.push(ch); }
   }
 
   let joinParticipant = '';
