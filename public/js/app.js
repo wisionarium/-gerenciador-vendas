@@ -341,12 +341,10 @@ function kpiCards(s, prefix = '', whole = true) {
   const onlineCredit = s.online ?? ((s.whatsapp || 0) + (s.crm || 0));
   const vOn = whole ? fmtInt(s.onlineRecords ?? ((s.waRecords ?? 0) + (s.crmRecords ?? 0)) ?? onlineCredit) : fmtV(onlineCredit);
   const vPres = whole ? fmtInt(s.presRecords ?? s.presencial) : fmtV(s.presencial);
-  const subSales = whole
-    ? (s.salesCredit != null && Number(s.salesCredit) !== Number(s.records) ? `${fmtV(s.salesCredit)} créditos da equipe` : `${fmtInt(s.records)} registro(s)`)
-    : `${fmtInt(s.records)} registro(s)`;
+  const subSales = whole ? '' : `<div class="sub">${fmtInt(s.records)} registro(s)</div>`;
   return `
   <div class="grid-kpi">
-    <div class="card kpi"><div class="label">🛵 Vendas ${prefix}</div><div class="value mono">${vSales}</div><div class="sub">${subSales}</div></div>
+    <div class="card kpi"><div class="label">🛵 Vendas ${prefix}</div><div class="value mono">${vSales}</div>${subSales}</div>
     <div class="card kpi"><div class="label">📞 Chamadas ${prefix}</div><div class="value mono">${fmtInt(s.calls)}</div></div>
     <div class="card kpi"><div class="label">🌐 Online</div><div class="value mono">${vOn}</div><div class="sub">Conversão: ${fmtPct(conv)}</div></div>
     <div class="card kpi"><div class="label">🏬 Presencial</div><div class="value mono">${vPres}</div></div>
