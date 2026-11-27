@@ -332,17 +332,21 @@ function viewLogin(app) {
 }
 
 // ---------- shared widgets ----------
-// "Vendas" é sempre o crédito: inteira = 1, dividida = 0,5 por participante.
-// "Registros" (venda inteira) fica como informação secundária.
-function kpiCards(s, prefix = '') {
-  const conv = s.conversion;
-  const vSales = fmtV(s.salesCredit);
-  const online = s.online ?? ((s.whatsapp || 0) + (s.crm || 0));
-  const vOn = fmtV(online);
-  const vPres = fmtV(s.presencial);
+// whole=true (padrão): visão geral/empresa — vendas totais (registros inteiros) no molde principal;
+// créditos fracionados da equipe ficam no sub se houver divisão.
+// whole=false: visão com filtro de vendedora — mantém o crédito fracionado da pessoa no molde.
+function kpiCards(s, prefix = '', whole = true) {
+  const conv = whole ? (s.calls > 0 ? (s.records / s.calls) * 100 : null) : s.conversion;
+  const vSales = whole ? fmtInt(s.records) : fmtV(s.salesCredit);
+  const onlineCredit = s.online ?? ((s.whatsapp || 0) + (s.crm || 0));
+  const vOn = whole ? fmtInt(s.onlineRecords ?? ((s.waRecords ?? 0) + (s.crmRecords ?? 0)) ?? onlineCredit) : fmtV(onlineCredit);
+  const vPres = whole ? fmtInt(s.presRecords ?? s.presencial) : fmtV(s.presencial);
+  const subSales = whole
+    ? (s.salesCredit != null && Number(s.salesCredit) !== Number(s.records) ? `${fmtV(s.salesCredit)} créditos da equipe` : `${fmtInt(s.records)} registro(s)`)
+    : `${fmtInt(s.records)} registro(s)`;
   return `
   <div class="grid-kpi">
-    <div class="card kpi"><div class="label">🛵 Vendas ${prefix}</div><div class="value mono">${vSales}</div><div class="sub">${fmtInt(s.records)} registro(s)</div></div>
+    <div class="card kpi"><div class="label">🛵 Vendas ${prefix}</div><div class="value mono">${vSales}</div><div class="sub">${subSales}</div></div>
     <div class="card kpi"><div class="label">📞 Chamadas ${prefix}</div><div class="value mono">${fmtInt(s.calls)}</div></div>
     <div class="card kpi"><div class="label">🌐 Online</div><div class="value mono">${vOn}</div><div class="sub">Conversão: ${fmtPct(conv)}</div></div>
     <div class="card kpi"><div class="label">🏬 Presencial</div><div class="value mono">${vPres}</div></div>
@@ -1809,7 +1813,7 @@ async function viewAdmin(app) {
     kpi.innerHTML = `
       <p class="muted" style="margin:12px 0 2px">${esc(adminPeriod.label || '')} • ${from ? fmtDateBR(from) : '…'} a ${to ? fmtDateBR(to) : '…'}</p>
       <p class="muted" style="margin:0 0 10px;font-size:12px">Filtros: ${esc(activeFilters)}</p>
-      ${kpiCards(summary)}
+      ${kpiCards(summary, '', !adminSeller)}
     `;
     const rankRow = (r, i) => `<tr>
       <td>${i + 1}</td>
@@ -4275,7 +4279,7 @@ async function viewReport(app) {
       <div class="card">
         <h3 style="margin:0">Relatório ${isMonth ? 'mensal' : 'comercial'}</h3>
         <p class="muted">${isMonth ? 'Mês' : 'Data'}: ${periodLabel} • ordem alfabética</p>
-        ${kpiCards(summary)}
+        ${kpiCards(summary, '', true)}
         ${compactListHTML(details, (d) => `
           <div class="sale-card" style="padding:10px 12px">
             <div class="row" style="justify-content:space-between;align-items:center">

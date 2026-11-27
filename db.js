@@ -479,6 +479,17 @@ const ready = (async () => {
       FROM sale_participants sp JOIN sales s ON s.id=sp.sale_id
       WHERE NOT EXISTS (SELECT 1 FROM commissions c WHERE c.sale_id=sp.sale_id AND c.seller_id=sp.seller_id)`);
   } catch {}
+  // participantes: backfill idempotente a partir de commissions para vendas legadas
+  try {
+    await run(`INSERT OR IGNORE INTO sale_participants (sale_id, seller_id, credit)
+      SELECT 
+        c.sale_id, 
+        c.seller_id, 
+        CASE WHEN (SELECT COUNT(*) FROM commissions c2 WHERE c2.sale_id = c.sale_id) = 1 THEN 1.0 ELSE 0.5 END
+      FROM commissions c
+      JOIN sales s ON s.id = c.sale_id
+      WHERE NOT EXISTS (SELECT 1 FROM sale_participants sp WHERE sp.sale_id = c.sale_id AND sp.seller_id = c.seller_id)`);
+  } catch {}
   // setor: vendedoras antigas viram 'online'
   try { await run("ALTER TABLE users ADD COLUMN sector TEXT NOT NULL DEFAULT 'online' CHECK (sector IN ('online','presencial'))"); } catch {}
   try { await run("UPDATE users SET sector='online' WHERE sector IS NULL OR sector NOT IN ('online','presencial')"); } catch {}
